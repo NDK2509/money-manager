@@ -106,6 +106,8 @@ fun RecurringManagerSheet(
     var showDatePicker by remember { mutableStateOf(false) }
 
     val dateFormatter = remember { DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US) }
+    val shortDateFormatter = remember { DateTimeFormatter.ofPattern("MMM d", Locale.US) }
+    val currentYear = remember { LocalDate.now().year }
     val monthlyCommitmentCents = remember(rules) { RecurringEngine.computeMonthlyCommitmentCents(rules) }
     val visualTransformation = remember(currency) {
         DotGroupingVisualTransformation(
@@ -134,7 +136,7 @@ fun RecurringManagerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Recurring & Subscriptions",
                         style = MaterialTheme.typography.titleLarge,
@@ -146,6 +148,7 @@ fun RecurringManagerSheet(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 if (!showForm) {
                     Button(
                         onClick = {
@@ -410,12 +413,20 @@ fun RecurringManagerSheet(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val nextLabel = if (rule.nextDueDate.year == currentYear) {
+                                        rule.nextDueDate.format(shortDateFormatter)
+                                    } else {
+                                        rule.nextDueDate.format(dateFormatter)
+                                    }
                                     Text(
-                                        text = "${rule.frequency.displayName} • ${rule.wallet.displayName} • Next: ${rule.nextDueDate.format(dateFormatter)}",
+                                        text = "${rule.frequency.displayName} • ${rule.wallet.displayName} • Next: $nextLabel",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = MoneyFormatter.format(rule.amountCents, currency),
                                     style = MaterialTheme.typography.titleMedium,
@@ -445,31 +456,47 @@ fun RecurringManagerSheet(
                                     )
                                 }
 
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedButton(
-                                        onClick = { onPostNow(rule) },
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(2.dp))
-                                        Text("Post Now")
-                                    }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
                                     IconButton(
                                         onClick = {
                                             editingRule = rule
                                             showForm = true
-                                        }
+                                        },
+                                        modifier = Modifier.size(38.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit rule")
-                                    }
-                                    IconButton(onClick = { onDeleteRule(rule.id) }) {
                                         Icon(
-                                            Icons.Rounded.DeleteOutline,
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Edit rule",
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteRule(rule.id) },
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
                                             contentDescription = "Delete rule",
-                                            tint = MaterialTheme.colorScheme.error
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                 }
+                            }
+
+                            OutlinedButton(
+                                onClick = { onPostNow(rule) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Post Now")
                             }
                         }
                     }
