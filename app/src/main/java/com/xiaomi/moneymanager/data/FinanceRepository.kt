@@ -6,6 +6,7 @@ import com.xiaomi.moneymanager.data.ExpenseRepository.Companion.toDomain
 import com.xiaomi.moneymanager.data.ExpenseRepository.Companion.toEntity
 import com.xiaomi.moneymanager.domain.BackupPreferences
 import com.xiaomi.moneymanager.domain.CategoryBudget
+import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.ExpenseTemplate
 import com.xiaomi.moneymanager.domain.MoneyBackupPayload
 import com.xiaomi.moneymanager.domain.RecurringEngine
@@ -26,6 +27,28 @@ class FinanceRepository(
     private val recurringRuleDao = database.recurringRuleDao()
     private val templateDao = database.expenseTemplateDao()
     private val customCategoryDao = database.customCategoryDao()
+    private val debtDao = database.debtDao()
+
+    fun observeDebts(): Flow<List<Debt>> =
+        debtDao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    suspend fun saveDebt(debt: Debt): Long = withContext(Dispatchers.IO) {
+        val entity = debt.toEntity()
+        if (debt.id == 0L) {
+            debtDao.insert(entity)
+        } else {
+            debtDao.update(entity)
+            debt.id
+        }
+    }
+
+    suspend fun restoreDebt(debt: Debt): Long = withContext(Dispatchers.IO) {
+        debtDao.insert(debt.toEntity())
+    }
+
+    suspend fun deleteDebt(id: Long) = withContext(Dispatchers.IO) {
+        debtDao.deleteById(id)
+    }
 
     fun observeCustomCategories(): Flow<List<ExpenseCategory>> =
         customCategoryDao.observeAll().map { list -> list.map { it.toDomain() } }
@@ -226,7 +249,8 @@ class FinanceRepository(
                 expenses = expenseDao.getAllOnce().map { it.toDomain(customCats) },
                 categoryBudgets = categoryBudgetDao.getAllOnce().map { it.toDomain(customCats) },
                 recurringRules = recurringRuleDao.getAllOnce().map { it.toDomain(customCats) },
-                templates = templateDao.getAllOnce().map { it.toDomain(customCats) }
+                templates = templateDao.getAllOnce().map { it.toDomain(customCats) },
+                debts = debtDao.getAllOnce().map { it.toDomain() }
             )
         }
 
@@ -240,6 +264,7 @@ class FinanceRepository(
                     recurringRuleDao.deleteAll()
                     templateDao.deleteAll()
                     customCategoryDao.deleteAll()
+                    debtDao.deleteAll()
 
                     if (customToInsert.isNotEmpty()) {
                         customCategoryDao.insertAll(customToInsert.map { it.toCustomEntity() })
@@ -255,6 +280,9 @@ class FinanceRepository(
                     }
                     if (payload.templates.isNotEmpty()) {
                         templateDao.insertAll(payload.templates.map { it.toEntity() })
+                    }
+                    if (payload.debts.isNotEmpty()) {
+                        debtDao.insertAll(payload.debts.map { it.toEntity() })
                     }
                 } else {
                     if (customToInsert.isNotEmpty()) {
@@ -274,6 +302,9 @@ class FinanceRepository(
                     if (payload.templates.isNotEmpty()) {
                         templateDao.insertAll(payload.templates.map { it.copy(id = 0L).toEntity() })
                     }
+                    if (payload.debts.isNotEmpty()) {
+                        debtDao.insertAll(payload.debts.map { it.copy(id = 0L).toEntity() })
+                    }
                 }
             }
         }
@@ -285,6 +316,7 @@ class FinanceRepository(
             recurringRuleDao.deleteAll()
             templateDao.deleteAll()
             customCategoryDao.deleteAll()
+            debtDao.deleteAll()
         }
     }
 
@@ -359,6 +391,24 @@ class FinanceRepository(
         walletId = wallet.id,
         note = note,
         usageCount = usageCount,
+        createdAtMillis = createdAtMillis
+    )
+
+    private fun DebtEntity.toDomain(): Debt = Debt(
+        id = id,
+        title = title,
+        amountCents = amountCents,
+        date = LocalDate.ofEpochDay(dateEpochDay),
+        note = note,
+        createdAtMillis = createdAtMillis
+    )
+
+    private fun Debt.toEntity(): DebtEntity = DebtEntity(
+        id = id,
+        title = title,
+        amountCents = amountCents,
+        dateEpochDay = date.toEpochDay(),
+        note = note,
         createdAtMillis = createdAtMillis
     )
 }

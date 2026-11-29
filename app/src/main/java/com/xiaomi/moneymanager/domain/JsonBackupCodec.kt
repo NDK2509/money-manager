@@ -21,7 +21,8 @@ data class MoneyBackupPayload(
     val expenses: List<Expense> = emptyList(),
     val categoryBudgets: List<CategoryBudget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
-    val templates: List<ExpenseTemplate> = emptyList()
+    val templates: List<ExpenseTemplate> = emptyList(),
+    val debts: List<Debt> = emptyList()
 )
 
 /**
@@ -29,7 +30,7 @@ data class MoneyBackupPayload(
  */
 object JsonBackupCodec {
 
-    const val CURRENT_SCHEMA_VERSION = 3
+    const val CURRENT_SCHEMA_VERSION = 4
     const val MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MiB
     private const val MAX_NESTING_DEPTH = 64
 
@@ -123,6 +124,21 @@ object JsonBackupCodec {
             sb.append("      \"createdAtMillis\": ").append(t.createdAtMillis).append("\n")
             sb.append("    }")
             if (idx < payload.templates.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append("  ],\n")
+
+        sb.append("  \"debts\": [\n")
+        payload.debts.forEachIndexed { idx, d ->
+            sb.append("    {\n")
+            sb.append("      \"id\": ").append(d.id).append(",\n")
+            sb.append("      \"title\": ").append(quote(d.title)).append(",\n")
+            sb.append("      \"amountCents\": ").append(d.amountCents).append(",\n")
+            sb.append("      \"date\": ").append(quote(d.date.toString())).append(",\n")
+            sb.append("      \"note\": ").append(quote(d.note)).append(",\n")
+            sb.append("      \"createdAtMillis\": ").append(d.createdAtMillis).append("\n")
+            sb.append("    }")
+            if (idx < payload.debts.lastIndex) sb.append(',')
             sb.append('\n')
         }
         sb.append("  ]\n")
@@ -291,6 +307,27 @@ object JsonBackupCodec {
                 )
             }
 
+            val debts = parseList(root["debts"]).map { item ->
+                val obj = item as? Map<*, *>
+                    ?: throw IllegalArgumentException("Debt entry must be an object")
+                val id = optionalLong(obj, "id") ?: 0L
+                require(id >= 0L) { "Debt id cannot be negative" }
+                val amount = requireLong(obj, "amountCents")
+                require(amount > 0L) { "Debt amountCents must be positive" }
+                val dateStr = obj["date"] as? String
+                    ?: throw IllegalArgumentException("Debt missing date")
+                val date = parseIsoDate(dateStr, "debt.date")
+                val title = (obj["title"] as? String)?.takeIf { it.isNotBlank() } ?: "Debt"
+                Debt(
+                    id = id,
+                    title = title,
+                    amountCents = amount,
+                    date = date,
+                    note = (obj["note"] as? String).orEmpty(),
+                    createdAtMillis = optionalLong(obj, "createdAtMillis") ?: System.currentTimeMillis()
+                )
+            }
+
             Result.success(
                 MoneyBackupPayload(
                     schemaVersion = schemaVersion,
@@ -300,7 +337,8 @@ object JsonBackupCodec {
                     expenses = expenses,
                     categoryBudgets = categoryBudgets,
                     recurringRules = recurringRules,
-                    templates = templates
+                    templates = templates,
+                    debts = debts
                 )
             )
         } catch (e: Exception) {

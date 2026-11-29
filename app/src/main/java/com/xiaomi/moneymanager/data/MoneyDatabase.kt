@@ -13,9 +13,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CategoryBudgetEntity::class,
         RecurringRuleEntity::class,
         ExpenseTemplateEntity::class,
-        CustomCategoryEntity::class
+        CustomCategoryEntity::class,
+        DebtEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class MoneyDatabase : RoomDatabase() {
@@ -25,6 +26,7 @@ abstract class MoneyDatabase : RoomDatabase() {
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun expenseTemplateDao(): ExpenseTemplateDao
     abstract fun customCategoryDao(): CustomCategoryDao
+    abstract fun debtDao(): DebtDao
 
     companion object {
         @Volatile
@@ -104,6 +106,24 @@ abstract class MoneyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS debts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        amountCents INTEGER NOT NULL,
+                        dateEpochDay INTEGER NOT NULL,
+                        note TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_debts_dateEpochDay ON debts (dateEpochDay)")
+            }
+        }
+
         fun getInstance(context: Context): MoneyDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -111,7 +131,7 @@ abstract class MoneyDatabase : RoomDatabase() {
                     MoneyDatabase::class.java,
                     "money_manager.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

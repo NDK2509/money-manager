@@ -4,6 +4,7 @@ import com.xiaomi.moneymanager.data.ExpenseCategory
 import com.xiaomi.moneymanager.data.PaymentWallet
 import com.xiaomi.moneymanager.domain.BackupPreferences
 import com.xiaomi.moneymanager.domain.CategoryBudget
+import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.domain.ExpenseTemplate
 import com.xiaomi.moneymanager.domain.JsonBackupCodec
@@ -83,6 +84,16 @@ class JsonBackupCodecTest {
                     usageCount = 11,
                     createdAtMillis = 1732800000400L
                 )
+            ),
+            debts = listOf(
+                Debt(
+                    id = 9L,
+                    title = "Owed to Minh",
+                    amountCents = 500_000_00L,
+                    date = LocalDate.of(2026, 11, 29),
+                    note = "Lunch split",
+                    createdAtMillis = 1732800000500L
+                )
             )
         )
 
@@ -99,6 +110,7 @@ class JsonBackupCodecTest {
         assertEquals(payload.categoryBudgets, result.categoryBudgets)
         assertEquals(payload.recurringRules, result.recurringRules)
         assertEquals(payload.templates, result.templates)
+        assertEquals(payload.debts, result.debts)
     }
 
     @Test

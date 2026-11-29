@@ -20,9 +20,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.EventRepeat
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.MoneyFormatter
 import com.xiaomi.moneymanager.domain.DaySpendingSummary
+import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.ui.MoneyManagerUiState
 import com.xiaomi.moneymanager.ui.components.CategoryBadge
@@ -59,9 +60,10 @@ fun CalendarScreen(
     onShiftMonth: (Long) -> Unit,
     onJumpToday: () -> Unit,
     onSelectDate: (LocalDate) -> Unit,
-    onAddExpenseOnDate: (LocalDate) -> Unit,
     onEditExpense: (Expense) -> Unit,
     onDeleteExpense: (Expense) -> Unit,
+    onEditDebt: (Debt) -> Unit,
+    onMarkDebtDone: (Debt) -> Unit,
     onOpenRecurringManager: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -153,6 +155,38 @@ fun CalendarScreen(
             }
         }
 
+        // Active Debts Banner
+        if (state.totalDebtCents > 0L) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MoneyColors.CoralDanger.copy(alpha = 0.11f),
+                    border = BorderStroke(1.dp, MoneyColors.CoralDanger.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Unpaid Debts (${state.allDebts.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MoneyColors.CoralDanger
+                        )
+                        Text(
+                            text = "Month: -${MoneyFormatter.formatCompact(state.calendarMonthDebtTotalCents, state.currency)} • All: -${MoneyFormatter.format(state.totalDebtCents, state.currency)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
         // Interactive Statistical Calendar Grid
         item {
             Surface(
@@ -190,13 +224,15 @@ fun CalendarScreen(
                                     Spacer(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(54.dp)
+                                            .height(64.dp)
                                     )
                                 } else {
                                     val hasScheduledBill = !state.calendarScheduledDates[date].isNullOrEmpty()
+                                    val debtTotalCents = state.calendarDailyDebtTotals[date] ?: 0L
                                     CalendarDayCell(
                                         date = date,
                                         summary = stats.dailySummaries[date],
+                                        debtTotalCents = debtTotalCents,
                                         isSelected = date == state.selectedCalendarDate,
                                         isToday = date == today,
                                         hasScheduledBill = hasScheduledBill,
@@ -220,41 +256,121 @@ fun CalendarScreen(
                 tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.selectedCalendarDate.format(selectedDayFormatter),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val dayTotal = selectedDaySummary?.totalCents ?: 0L
+                    val dayDebtTotal = state.calendarDailyDebtTotals[state.selectedCalendarDate] ?: 0L
+                    Text(
+                        text = if (dayTotal > 0L) {
+                            "Spent: ${MoneyFormatter.format(dayTotal, state.currency)} (${state.selectedDateExpenses.size} items)"
+                        } else {
+                            "No spending recorded on this day"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (dayDebtTotal > 0L) {
                         Text(
-                            text = state.selectedCalendarDate.format(selectedDayFormatter),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        val dayTotal = selectedDaySummary?.totalCents ?: 0L
-                        Text(
-                            text = if (dayTotal > 0L) {
-                                "Total: ${MoneyFormatter.format(dayTotal, state.currency)} (${state.selectedDateExpenses.size} items)"
-                            } else {
-                                "No spending recorded on this day"
-                            },
+                            text = "Debt: -${MoneyFormatter.format(dayDebtTotal, state.currency)} (${state.selectedDateDebts.size} unpaid)",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontWeight = FontWeight.Bold,
+                            color = MoneyColors.CoralDanger
                         )
                     }
-                    FilledTonalButton(
-                        onClick = { onAddExpenseOnDate(state.selectedCalendarDate) },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                }
+            }
+        }
+
+        // Day-by-Day Debts on Selected Date
+        if (state.selectedDateDebts.isNotEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MoneyColors.CoralDanger.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, MoneyColors.CoralDanger.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                        Text(
+                            text = "Debts (${state.selectedDateDebts.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MoneyColors.CoralDanger
                         )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add")
+                        state.selectedDateDebts.forEachIndexed { idx, debt ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onEditDebt(debt) }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = debt.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (debt.note.isNotBlank()) {
+                                        Text(
+                                            text = debt.note,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "-${MoneyFormatter.format(debt.amountCents, state.currency)}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MoneyColors.CoralDanger
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MoneyColors.EmeraldSaving.copy(alpha = 0.18f))
+                                        .clickable { onMarkDebtDone(debt) }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircleOutline,
+                                        contentDescription = "Mark debt done",
+                                        tint = MoneyColors.EmeraldSaving,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Done",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MoneyColors.EmeraldSaving
+                                    )
+                                }
+                            }
+                            if (idx < state.selectedDateDebts.lastIndex) {
+                                HorizontalDivider(color = MoneyColors.CoralDanger.copy(alpha = 0.18f))
+                            }
+                        }
                     }
                 }
             }
@@ -390,6 +506,7 @@ private fun CalendarKpiCard(
 private fun CalendarDayCell(
     date: LocalDate,
     summary: DaySpendingSummary?,
+    debtTotalCents: Long,
     isSelected: Boolean,
     isToday: Boolean,
     hasScheduledBill: Boolean,
@@ -399,23 +516,26 @@ private fun CalendarDayCell(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val hasSpend = (summary?.totalCents ?: 0L) > 0L
+    val hasDebt = debtTotalCents > 0L
     val intensity = summary?.intensity ?: 0f
 
     val bgColor = when {
         hasSpend -> primary.copy(alpha = 0.08f + intensity * 0.24f)
+        hasDebt -> MoneyColors.CoralDanger.copy(alpha = 0.09f)
         isSelected -> MaterialTheme.colorScheme.surfaceVariant
         else -> Color.Transparent
     }
 
     Surface(
         modifier = modifier
-            .height(54.dp)
+            .height(64.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         color = bgColor,
         border = when {
             isSelected -> BorderStroke(1.6.dp, primary)
+            hasDebt -> BorderStroke(1.dp, MoneyColors.CoralDanger.copy(alpha = 0.45f))
             isToday -> BorderStroke(1.dp, primary.copy(alpha = 0.45f))
             else -> null
         }
@@ -455,23 +575,38 @@ private fun CalendarDayCell(
                 }
             }
 
-            if (summary != null && summary.totalCents > 0L) {
-                Text(
-                    text = MoneyFormatter.formatCompact(summary.totalCents, currency),
-                    fontSize = 9.5.sp,
-                    lineHeight = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                    textAlign = TextAlign.Center
-                )
-            } else {
-                Text(
-                    text = "·",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
-                )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (summary != null && summary.totalCents > 0L) {
+                    Text(
+                        text = MoneyFormatter.formatCompact(summary.totalCents, currency),
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (hasDebt) {
+                    Text(
+                        text = "-${MoneyFormatter.formatCompact(debtTotalCents, currency)}",
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MoneyColors.CoralDanger,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if ((summary == null || summary.totalCents <= 0L) && !hasDebt) {
+                    Text(
+                        text = "·",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                    )
+                }
             }
         }
     }

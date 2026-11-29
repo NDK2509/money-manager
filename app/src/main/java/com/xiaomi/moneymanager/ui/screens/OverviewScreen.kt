@@ -87,6 +87,7 @@ fun OverviewScreen(
     onDeleteExpense: (Expense) -> Unit,
     onOpenCategoryBudgets: () -> Unit,
     onOpenRecurringManager: () -> Unit,
+    onOpenCalendarForDebts: () -> Unit,
     onLogTemplate: (ExpenseTemplate) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -376,6 +377,49 @@ fun OverviewScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Active Debts Strip
+        if (state.totalDebtCents > 0L) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MoneyColors.CoralDanger.copy(alpha = 0.11f),
+                    border = BorderStroke(1.dp, MoneyColors.CoralDanger.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onOpenCalendarForDebts)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Active Debts • ${state.allDebts.size} unpaid",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MoneyColors.CoralDanger
+                            )
+                            Text(
+                                text = "Tap to view on Calendar and mark paid",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "-${MoneyFormatter.format(state.totalDebtCents, state.currency)}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MoneyColors.CoralDanger
+                        )
                     }
                 }
             }

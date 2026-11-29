@@ -82,6 +82,7 @@ fun SettingsScreen(
     currency: CurrencyConfig,
     monthlyBudgetCents: Long,
     expenseCount: Int,
+    debtCount: Int,
     allCategories: List<ExpenseCategory>,
     customCategories: List<ExpenseCategory>,
     categoryBudgetCount: Int,
@@ -176,6 +177,7 @@ fun SettingsScreen(
                         Text(
                             text = "• ${pendingRestorePayload.customCategories.size} custom categories\n" +
                                 "• ${pendingRestorePayload.expenses.size} expenses\n" +
+                                "• ${pendingRestorePayload.debts.size} debts\n" +
                                 "• ${pendingRestorePayload.categoryBudgets.size} category caps\n" +
                                 "• ${pendingRestorePayload.recurringRules.size} recurring rules\n" +
                                 "• ${pendingRestorePayload.templates.size} quick templates",
@@ -422,7 +424,7 @@ fun SettingsScreen(
                     if (!confirmClear) {
                         OutlinedButton(
                             onClick = { confirmClear = true },
-                            enabled = expenseCount > 0 || categoryBudgetCount > 0 || recurringRuleCount > 0 || customCategories.isNotEmpty(),
+                            enabled = expenseCount > 0 || debtCount > 0 || categoryBudgetCount > 0 || recurringRuleCount > 0 || customCategories.isNotEmpty(),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.error
                             ),

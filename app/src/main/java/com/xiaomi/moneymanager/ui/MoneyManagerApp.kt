@@ -1,10 +1,16 @@
 package com.xiaomi.moneymanager.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,23 +25,29 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.domain.ExpenseAnalytics
 import com.xiaomi.moneymanager.domain.JsonBackupCodec
 import com.xiaomi.moneymanager.ui.components.CategoryBudgetsSheet
+import com.xiaomi.moneymanager.ui.components.DebtEditorSheet
 import com.xiaomi.moneymanager.ui.components.ExpenseEditorSheet
 import com.xiaomi.moneymanager.ui.components.FloatingBottomNavBar
 import com.xiaomi.moneymanager.ui.components.ModernGradientFab
+import com.xiaomi.moneymanager.ui.components.QuickAddSpeedDialFab
 import com.xiaomi.moneymanager.ui.components.RecurringManagerSheet
 import com.xiaomi.moneymanager.ui.screens.CalendarScreen
 import com.xiaomi.moneymanager.ui.screens.ChartsScreen
@@ -58,6 +70,15 @@ fun MoneyManagerApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var isQuickAddMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.activeTab) {
+        isQuickAddMenuExpanded = false
+    }
+
+    BackHandler(enabled = isQuickAddMenuExpanded) {
+        isQuickAddMenuExpanded = false
+    }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -152,6 +173,22 @@ fun MoneyManagerApp(
         }
     }
 
+    val deleteDebtWithUndo: (Debt) -> Unit = { debt ->
+        haptics.heavyClick()
+        viewModel.deleteDebt(debt)
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = "Debt \"${debt.title}\" marked done",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreDebt(debt)
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
@@ -205,6 +242,13 @@ fun MoneyManagerApp(
                             haptics.tick()
                             viewModel.openRecurringManager()
                         },
+                        onOpenCalendarForDebts = {
+                            haptics.tick()
+                            state.allDebts.minByOrNull { it.date }?.date?.let {
+                                viewModel.selectCalendarDate(it)
+                            }
+                            viewModel.selectTab(MainTab.CALENDAR)
+                        },
                         onLogTemplate = { template ->
                             haptics.heavyClick()
                             viewModel.logFromTemplate(template) { created ->
@@ -237,15 +281,16 @@ fun MoneyManagerApp(
                             haptics.tick()
                             viewModel.selectCalendarDate(it)
                         },
-                        onAddExpenseOnDate = {
-                            haptics.click()
-                            viewModel.openAddExpense(it)
-                        },
                         onEditExpense = {
                             haptics.tick()
                             viewModel.openEditExpense(it)
                         },
                         onDeleteExpense = deleteWithUndo,
+                        onEditDebt = {
+                            haptics.tick()
+                            viewModel.openEditDebt(it)
+                        },
+                        onMarkDebtDone = deleteDebtWithUndo,
                         onOpenRecurringManager = {
                             haptics.tick()
                             viewModel.openRecurringManager()
@@ -296,6 +341,7 @@ fun MoneyManagerApp(
                         currency = state.currency,
                         monthlyBudgetCents = state.monthlyBudgetCents,
                         expenseCount = state.allExpenses.size,
+                        debtCount = state.allDebts.size,
                         allCategories = state.allCategories,
                         customCategories = state.customCategories,
                         categoryBudgetCount = state.categoryBudgets.size,
@@ -385,8 +431,69 @@ fun MoneyManagerApp(
                     )
             )
 
-            if (state.activeTab != MainTab.SETTINGS) {
-                ModernGradientFab(
+            FloatingBottomNavBar(
+                activeTab = state.activeTab,
+                onSelectTab = { tab ->
+                    haptics.tick()
+                    viewModel.selectTab(tab)
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+
+            val supportsQuickAddMenu =
+                state.activeTab == MainTab.OVERVIEW || state.activeTab == MainTab.CALENDAR
+
+            AnimatedVisibility(
+                visible = supportsQuickAddMenu && isQuickAddMenuExpanded,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(130)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                val dismissInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .clickable(
+                            interactionSource = dismissInteraction,
+                            indication = null
+                        ) { isQuickAddMenuExpanded = false }
+                )
+            }
+
+            when (state.activeTab) {
+                MainTab.OVERVIEW, MainTab.CALENDAR -> {
+                    val targetDate = if (state.activeTab == MainTab.CALENDAR) {
+                        state.selectedCalendarDate
+                    } else {
+                        null
+                    }
+                    QuickAddSpeedDialFab(
+                        expanded = isQuickAddMenuExpanded,
+                        onToggle = {
+                            haptics.click()
+                            isQuickAddMenuExpanded = !isQuickAddMenuExpanded
+                        },
+                        onAddDebt = {
+                            isQuickAddMenuExpanded = false
+                            haptics.click()
+                            viewModel.openAddDebt(targetDate)
+                        },
+                        onAddExpense = {
+                            isQuickAddMenuExpanded = false
+                            haptics.click()
+                            viewModel.openAddExpense(targetDate)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 18.dp, bottom = 92.dp)
+                    )
+                }
+
+                MainTab.SETTINGS -> Unit
+
+                else -> ModernGradientFab(
                     onClick = {
                         haptics.click()
                         viewModel.openAddExpense()
@@ -397,15 +504,6 @@ fun MoneyManagerApp(
                         .padding(end = 18.dp, bottom = 92.dp)
                 )
             }
-
-            FloatingBottomNavBar(
-                activeTab = state.activeTab,
-                onSelectTab = { tab ->
-                    haptics.tick()
-                    viewModel.selectTab(tab)
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
         }
     }
 
@@ -467,6 +565,22 @@ fun MoneyManagerApp(
                 }
             },
             onDismiss = viewModel::closeRecurringManager
+        )
+    }
+
+    if (state.isDebtEditorVisible) {
+        DebtEditorSheet(
+            editingDebt = state.editingDebt,
+            initialDate = state.debtEditorInitialDate,
+            currency = state.currency,
+            onDismiss = viewModel::closeDebtEditor,
+            onSave = { title, amountCents, date, note ->
+                haptics.heavyClick()
+                viewModel.saveDebt(title, amountCents, date, note)
+            },
+            onMarkDone = { debt ->
+                deleteDebtWithUndo(debt)
+            }
         )
     }
 }

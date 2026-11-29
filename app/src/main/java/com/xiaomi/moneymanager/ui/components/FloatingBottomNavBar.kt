@@ -1,7 +1,15 @@
 package com.xiaomi.moneymanager.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,9 +25,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -32,8 +42,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,8 +152,16 @@ fun FloatingBottomNavBar(
 @Composable
 fun ModernGradientFab(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isExpanded: Boolean = false,
+    contentDescription: String = "Add expense"
 ) {
+    val iconRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 45f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "fab_icon_rotation"
+    )
+
     Surface(
         modifier = modifier.size(56.dp),
         shape = RoundedCornerShape(20.dp),
@@ -161,9 +181,107 @@ fun ModernGradientFab(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
-                contentDescription = "Add expense",
+                contentDescription = if (isExpanded) "Close add menu" else contentDescription,
                 tint = Color.White,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier
+                    .size(26.dp)
+                    .rotate(iconRotation)
+            )
+        }
+    }
+}
+
+/**
+ * Expandable speed-dial FAB used on Overview to offer quick entry for both Debt and Expense.
+ */
+@Composable
+fun QuickAddSpeedDialFab(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onAddDebt: () -> Unit,
+    onAddExpense: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(160)) +
+                slideInVertically(tween(180)) { it / 2 } +
+                expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut(tween(130)) +
+                slideOutVertically(tween(150)) { it / 2 } +
+                shrinkVertically(shrinkTowards = Alignment.Bottom)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                QuickAddOptionPill(
+                    label = "+ Debt",
+                    icon = Icons.Rounded.MoneyOff,
+                    accentColor = MoneyColors.CoralDanger,
+                    onClick = onAddDebt
+                )
+                QuickAddOptionPill(
+                    label = "+ Expense",
+                    icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                    accentColor = MoneyColors.BluePrimary,
+                    onClick = onAddExpense
+                )
+            }
+        }
+
+        ModernGradientFab(
+            onClick = onToggle,
+            isExpanded = expanded,
+            contentDescription = "Quick add"
+        )
+    }
+}
+
+@Composable
+private fun QuickAddOptionPill(
+    label: String,
+    icon: ImageVector,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 8.dp,
+        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f))
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(accentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor
             )
         }
     }

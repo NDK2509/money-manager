@@ -267,3 +267,14 @@ data class ExpenseTemplate(
     val usageCount: Int = 0,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
+
+// --- Day-by-Day Debt Tracking ---
+
+data class Debt(
+    val id: Long = 0L,
+    val title: String,
+    val amountCents: Long,
+    val date: LocalDate,
+    val note: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
