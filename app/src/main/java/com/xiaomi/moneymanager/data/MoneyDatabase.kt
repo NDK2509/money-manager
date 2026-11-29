@@ -1,0 +1,101 @@
+package com.xiaomi.moneymanager.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [
+        ExpenseEntity::class,
+        CategoryBudgetEntity::class,
+        RecurringRuleEntity::class,
+        ExpenseTemplateEntity::class
+    ],
+    version = 2,
+    exportSchema = false
+)
+abstract class MoneyDatabase : RoomDatabase() {
+
+    abstract fun expenseDao(): ExpenseDao
+    abstract fun categoryBudgetDao(): CategoryBudgetDao
+    abstract fun recurringRuleDao(): RecurringRuleDao
+    abstract fun expenseTemplateDao(): ExpenseTemplateDao
+
+    companion object {
+        @Volatile
+        private var instance: MoneyDatabase? = null
+
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN walletId TEXT NOT NULL DEFAULT 'cash'")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN recurringRuleId INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_walletId ON expenses (walletId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_expenses_recurringRuleId ON expenses (recurringRuleId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS category_budgets (
+                        categoryId TEXT NOT NULL,
+                        monthlyLimitCents INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL,
+                        PRIMARY KEY(categoryId)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS recurring_rules (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        amountCents INTEGER NOT NULL,
+                        categoryId TEXT NOT NULL,
+                        walletId TEXT NOT NULL,
+                        note TEXT NOT NULL,
+                        frequency TEXT NOT NULL,
+                        dayOfMonth INTEGER NOT NULL,
+                        dayOfWeek INTEGER NOT NULL,
+                        nextDueEpochDay INTEGER NOT NULL,
+                        isActive INTEGER NOT NULL,
+                        autoPost INTEGER NOT NULL,
+                        lastPostedEpochDay INTEGER,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_recurring_rules_nextDueEpochDay ON recurring_rules (nextDueEpochDay)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS expense_templates (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        amountCents INTEGER NOT NULL,
+                        categoryId TEXT NOT NULL,
+                        walletId TEXT NOT NULL,
+                        note TEXT NOT NULL,
+                        usageCount INTEGER NOT NULL,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        fun getInstance(context: Context): MoneyDatabase {
+            return instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    MoneyDatabase::class.java,
+                    "money_manager.db"
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
+            }
+        }
+    }
+}

@@ -1,0 +1,25 @@
+# Gradle & Kotlin caches
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Local SDK & IDE configuration
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Native / C++ build artifacts
+.cxx/
+captures/
+
+# Built packages & signing keys
+*.apk
+*.ap_
+*.aab
+*.jks
+*.keystore
+
+# Logs
+*.log
