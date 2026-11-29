@@ -70,6 +70,7 @@ fun ExpenseEditorSheet(
     editingExpense: Expense?,
     initialDate: LocalDate,
     currency: CurrencyConfig,
+    categories: List<ExpenseCategory>,
     templates: List<ExpenseTemplate>,
     onDismiss: () -> Unit,
     onSave: (
@@ -348,8 +349,8 @@ fun ExpenseEditorSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // 3x3 Category grid
-            val rows = ExpenseCategory.entries.chunked(3)
+            // 3-column Category grid
+            val rows = categories.chunked(3)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 rows.forEach { rowItems ->
                     Row(
@@ -394,6 +395,9 @@ fun ExpenseEditorSheet(
                                     )
                                 }
                             }
+                        }
+                        repeat(3 - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }

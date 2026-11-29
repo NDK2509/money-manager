@@ -1,5 +1,6 @@
 package com.xiaomi.moneymanager.domain
 
+import com.xiaomi.moneymanager.data.CategoryPalette
 import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.ExpenseCategory
 import com.xiaomi.moneymanager.data.PaymentWallet
@@ -16,6 +17,7 @@ data class MoneyBackupPayload(
     val schemaVersion: Int = JsonBackupCodec.CURRENT_SCHEMA_VERSION,
     val exportedAtMillis: Long = System.currentTimeMillis(),
     val preferences: BackupPreferences = BackupPreferences(),
+    val customCategories: List<ExpenseCategory> = emptyList(),
     val expenses: List<Expense> = emptyList(),
     val categoryBudgets: List<CategoryBudget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
@@ -27,7 +29,7 @@ data class MoneyBackupPayload(
  */
 object JsonBackupCodec {
 
-    const val CURRENT_SCHEMA_VERSION = 2
+    const val CURRENT_SCHEMA_VERSION = 3
     const val MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MiB
     private const val MAX_NESTING_DEPTH = 64
 
@@ -41,6 +43,19 @@ object JsonBackupCodec {
         sb.append("    \"currencyCode\": ").append(quote(payload.preferences.currencyCode)).append(",\n")
         sb.append("    \"monthlyBudgetCents\": ").append(payload.preferences.monthlyBudgetCents).append("\n")
         sb.append("  },\n")
+
+        sb.append("  \"customCategories\": [\n")
+        payload.customCategories.forEachIndexed { idx, c ->
+            sb.append("    {\n")
+            sb.append("      \"id\": ").append(quote(c.id)).append(",\n")
+            sb.append("      \"displayName\": ").append(quote(c.displayName)).append(",\n")
+            sb.append("      \"colorHex\": ").append(c.colorHex).append(",\n")
+            sb.append("      \"iconKey\": ").append(quote(c.iconKey)).append("\n")
+            sb.append("    }")
+            if (idx < payload.customCategories.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append("  ],\n")
 
         sb.append("  \"expenses\": [\n")
         payload.expenses.forEachIndexed { idx, e ->
@@ -151,6 +166,25 @@ object JsonBackupCodec {
                 BackupPreferences()
             }
 
+            val customCategories = parseList(root["customCategories"]).mapNotNull { item ->
+                val obj = item as? Map<*, *>
+                    ?: throw IllegalArgumentException("CustomCategory entry must be an object")
+                val id = (obj["id"] as? String)?.trim().orEmpty()
+                val displayName = (obj["displayName"] as? String)?.trim().orEmpty()
+                if (id.isEmpty() || displayName.isEmpty() || ExpenseCategory.isBuiltInId(id)) {
+                    return@mapNotNull null
+                }
+                val colorHex = optionalLong(obj, "colorHex") ?: CategoryPalette.colorSwatches.first()
+                val iconKey = (obj["iconKey"] as? String)?.takeIf { it.isNotBlank() } ?: "other"
+                ExpenseCategory(
+                    id = id,
+                    displayName = displayName,
+                    colorHex = colorHex,
+                    iconKey = iconKey,
+                    isBuiltIn = false
+                )
+            }
+
             val expenses = parseList(root["expenses"]).map { item ->
                 val obj = item as? Map<*, *>
                     ?: throw IllegalArgumentException("Expense entry must be an object")
@@ -167,13 +201,14 @@ object JsonBackupCodec {
                 val dateStr = obj["date"] as? String
                     ?: throw IllegalArgumentException("Expense missing date")
                 val date = parseIsoDate(dateStr, "expense.date")
+                val resolvedCategory = ExpenseCategory.fromId(catId, customCategories)
                 val title = (obj["title"] as? String)?.takeIf { it.isNotBlank() }
-                    ?: ExpenseCategory.fromId(catId).displayName
+                    ?: resolvedCategory.displayName
                 Expense(
                     id = id,
                     title = title,
                     amountCents = amount,
-                    category = ExpenseCategory.fromId(catId),
+                    category = resolvedCategory,
                     date = date,
                     note = (obj["note"] as? String).orEmpty(),
                     createdAtMillis = optionalLong(obj, "createdAtMillis") ?: System.currentTimeMillis(),
@@ -189,7 +224,7 @@ object JsonBackupCodec {
                 require(limit > 0L) { "CategoryBudget monthlyLimitCents must be positive" }
                 val catId = (obj["categoryId"] as? String).orEmpty()
                 CategoryBudget(
-                    category = ExpenseCategory.fromId(catId),
+                    category = ExpenseCategory.fromId(catId, customCategories),
                     monthlyLimitCents = limit,
                     updatedAtMillis = optionalLong(obj, "updatedAtMillis") ?: System.currentTimeMillis()
                 )
@@ -209,15 +244,16 @@ object JsonBackupCodec {
                     ?: throw IllegalArgumentException("RecurringRule missing nextDueDate")
                 val nextDue = parseIsoDate(nextDueStr, "recurringRule.nextDueDate")
                 val lastPosted = (obj["lastPostedDate"] as? String)?.let { parseIsoDate(it, "recurringRule.lastPostedDate") }
+                val resolvedCategory = ExpenseCategory.fromId(catId, customCategories)
                 val title = (obj["title"] as? String)?.takeIf { it.isNotBlank() }
-                    ?: ExpenseCategory.fromId(catId).displayName
+                    ?: resolvedCategory.displayName
                 val isActive = optionalBoolean(obj, "isActive", true)
                 val autoPost = optionalBoolean(obj, "autoPost", true)
                 RecurringRule(
                     id = id,
                     title = title,
                     amountCents = amount,
-                    category = ExpenseCategory.fromId(catId),
+                    category = resolvedCategory,
                     wallet = PaymentWallet.fromId(walletId),
                     note = (obj["note"] as? String).orEmpty(),
                     frequency = RecurringFrequency.fromId(freqId),
@@ -240,13 +276,14 @@ object JsonBackupCodec {
                 require(amount > 0L) { "Template amountCents must be positive" }
                 val catId = (obj["categoryId"] as? String).orEmpty()
                 val walletId = (obj["walletId"] as? String).orEmpty()
+                val resolvedCategory = ExpenseCategory.fromId(catId, customCategories)
                 val title = (obj["title"] as? String)?.takeIf { it.isNotBlank() }
-                    ?: ExpenseCategory.fromId(catId).displayName
+                    ?: resolvedCategory.displayName
                 ExpenseTemplate(
                     id = id,
                     title = title,
                     amountCents = amount,
-                    category = ExpenseCategory.fromId(catId),
+                    category = resolvedCategory,
                     wallet = PaymentWallet.fromId(walletId),
                     note = (obj["note"] as? String).orEmpty(),
                     usageCount = (optionalLong(obj, "usageCount")?.toInt() ?: 0).coerceAtLeast(0),
@@ -259,6 +296,7 @@ object JsonBackupCodec {
                     schemaVersion = schemaVersion,
                     exportedAtMillis = exportedAtMillis,
                     preferences = preferences,
+                    customCategories = customCategories,
                     expenses = expenses,
                     categoryBudgets = categoryBudgets,
                     recurringRules = recurringRules,

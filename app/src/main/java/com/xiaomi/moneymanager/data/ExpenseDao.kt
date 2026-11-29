@@ -36,4 +36,7 @@ interface ExpenseDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM expenses WHERE recurringRuleId = :ruleId AND dateEpochDay = :dateEpochDay)")
     suspend fun existsForRuleAndDate(ruleId: Long, dateEpochDay: Long): Boolean
+
+    @Query("UPDATE expenses SET categoryId = :fallbackId WHERE categoryId = :oldId")
+    suspend fun reassignCategory(oldId: String, fallbackId: String)
 }

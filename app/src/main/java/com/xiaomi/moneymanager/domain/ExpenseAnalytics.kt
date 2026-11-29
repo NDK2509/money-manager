@@ -272,7 +272,9 @@ object ExpenseAnalytics {
             val currByCat = monthExpenses.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
             val prevByCat = previousMonthExpenses.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
 
-            val surge = ExpenseCategory.entries
+            val categoriesInScope = (currByCat.keys + prevByCat.keys)
+
+            val surge = categoriesInScope
                 .mapNotNull { cat ->
                     val prev = prevByCat[cat] ?: 0L
                     val curr = currByCat[cat] ?: 0L
@@ -293,7 +295,7 @@ object ExpenseAnalytics {
                 )
             }
 
-            val saving = ExpenseCategory.entries
+            val saving = categoriesInScope
                 .mapNotNull { cat ->
                     val prev = prevByCat[cat] ?: 0L
                     val curr = currByCat[cat] ?: 0L
@@ -393,7 +395,7 @@ object ExpenseAnalytics {
         val mapA = expensesA.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
         val mapB = expensesB.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { it.amountCents } }
 
-        val comparisons = ExpenseCategory.entries
+        val comparisons = (mapA.keys + mapB.keys)
             .mapNotNull { category ->
                 val a = mapA[category] ?: 0L
                 val b = mapB[category] ?: 0L

@@ -12,9 +12,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseEntity::class,
         CategoryBudgetEntity::class,
         RecurringRuleEntity::class,
-        ExpenseTemplateEntity::class
+        ExpenseTemplateEntity::class,
+        CustomCategoryEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MoneyDatabase : RoomDatabase() {
@@ -23,6 +24,7 @@ abstract class MoneyDatabase : RoomDatabase() {
     abstract fun categoryBudgetDao(): CategoryBudgetDao
     abstract fun recurringRuleDao(): RecurringRuleDao
     abstract fun expenseTemplateDao(): ExpenseTemplateDao
+    abstract fun customCategoryDao(): CustomCategoryDao
 
     companion object {
         @Volatile
@@ -85,6 +87,23 @@ abstract class MoneyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS custom_categories (
+                        id TEXT NOT NULL,
+                        displayName TEXT NOT NULL,
+                        colorHex INTEGER NOT NULL,
+                        iconKey TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): MoneyDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -92,7 +111,7 @@ abstract class MoneyDatabase : RoomDatabase() {
                     MoneyDatabase::class.java,
                     "money_manager.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

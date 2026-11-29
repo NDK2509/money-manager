@@ -1,11 +1,11 @@
 package com.xiaomi.moneymanager.data
 
 import androidx.room.withTransaction
+import com.xiaomi.moneymanager.data.ExpenseRepository.Companion.toCustomEntity
 import com.xiaomi.moneymanager.data.ExpenseRepository.Companion.toDomain
 import com.xiaomi.moneymanager.data.ExpenseRepository.Companion.toEntity
 import com.xiaomi.moneymanager.domain.BackupPreferences
 import com.xiaomi.moneymanager.domain.CategoryBudget
-import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.domain.ExpenseTemplate
 import com.xiaomi.moneymanager.domain.MoneyBackupPayload
 import com.xiaomi.moneymanager.domain.RecurringEngine
@@ -13,6 +13,7 @@ import com.xiaomi.moneymanager.domain.RecurringFrequency
 import com.xiaomi.moneymanager.domain.RecurringRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -24,15 +25,54 @@ class FinanceRepository(
     private val categoryBudgetDao = database.categoryBudgetDao()
     private val recurringRuleDao = database.recurringRuleDao()
     private val templateDao = database.expenseTemplateDao()
+    private val customCategoryDao = database.customCategoryDao()
+
+    fun observeCustomCategories(): Flow<List<ExpenseCategory>> =
+        customCategoryDao.observeAll().map { list -> list.map { it.toDomain() } }
 
     fun observeCategoryBudgets(): Flow<List<CategoryBudget>> =
-        categoryBudgetDao.observeAll().map { list -> list.map { it.toDomain() } }
+        combine(
+            categoryBudgetDao.observeAll(),
+            customCategoryDao.observeAll()
+        ) { list, customEntities ->
+            val customCats = customEntities.map { it.toDomain() }
+            list.map { it.toDomain(customCats) }
+        }
 
     fun observeRecurringRules(): Flow<List<RecurringRule>> =
-        recurringRuleDao.observeAll().map { list -> list.map { it.toDomain() } }
+        combine(
+            recurringRuleDao.observeAll(),
+            customCategoryDao.observeAll()
+        ) { list, customEntities ->
+            val customCats = customEntities.map { it.toDomain() }
+            list.map { it.toDomain(customCats) }
+        }
 
     fun observeTemplates(): Flow<List<ExpenseTemplate>> =
-        templateDao.observeAll().map { list -> list.map { it.toDomain() } }
+        combine(
+            templateDao.observeAll(),
+            customCategoryDao.observeAll()
+        ) { list, customEntities ->
+            val customCats = customEntities.map { it.toDomain() }
+            list.map { it.toDomain(customCats) }
+        }
+
+    suspend fun upsertCustomCategory(category: ExpenseCategory) = withContext(Dispatchers.IO) {
+        if (ExpenseCategory.isBuiltInId(category.id)) return@withContext
+        customCategoryDao.upsert(category.toCustomEntity())
+    }
+
+    suspend fun deleteCustomCategory(categoryId: String) = withContext(Dispatchers.IO) {
+        if (ExpenseCategory.isBuiltInId(categoryId)) return@withContext
+        database.withTransaction {
+            val fallbackId = ExpenseCategory.OTHER.id
+            expenseDao.reassignCategory(categoryId, fallbackId)
+            recurringRuleDao.reassignCategory(categoryId, fallbackId)
+            templateDao.reassignCategory(categoryId, fallbackId)
+            categoryBudgetDao.deleteByCategoryId(categoryId)
+            customCategoryDao.deleteById(categoryId)
+        }
+    }
 
     suspend fun upsertCategoryBudget(category: ExpenseCategory, monthlyLimitCents: Long) =
         withContext(Dispatchers.IO) {
@@ -66,7 +106,9 @@ class FinanceRepository(
     suspend fun postRecurringRuleNow(rule: RecurringRule, postDate: LocalDate = LocalDate.now()): Long =
         withContext(Dispatchers.IO) {
             database.withTransaction {
-                val latest = recurringRuleDao.getById(rule.id)?.toDomain() ?: return@withTransaction 0L
+                val customCats = customCategoryDao.getAllOnce().map { it.toDomain() }
+                val latest = recurringRuleDao.getById(rule.id)?.toDomain(customCats)
+                    ?: return@withTransaction 0L
                 val expenseId = expenseDao.insert(
                     ExpenseEntity(
                         id = 0L,
@@ -89,7 +131,12 @@ class FinanceRepository(
                     )
                     var guard = 0
                     while (!cursor.isAfter(postDate) && guard < 120) {
-                        cursor = RecurringEngine.advanceDate(cursor, latest.frequency, latest.dayOfMonth, latest.dayOfWeek)
+                        cursor = RecurringEngine.advanceDate(
+                            cursor,
+                            latest.frequency,
+                            latest.dayOfMonth,
+                            latest.dayOfWeek
+                        )
                         guard++
                     }
                     cursor
@@ -109,7 +156,8 @@ class FinanceRepository(
     suspend fun syncDueRecurringRules(today: LocalDate = LocalDate.now()): Int =
         withContext(Dispatchers.IO) {
             database.withTransaction {
-                val activeRules = recurringRuleDao.getAllActiveOnce().map { it.toDomain() }
+                val customCats = customCategoryDao.getAllOnce().map { it.toDomain() }
+                val activeRules = recurringRuleDao.getAllActiveOnce().map { it.toDomain(customCats) }
                 if (activeRules.isEmpty()) return@withTransaction 0
 
                 val batch = RecurringEngine.generateDueOccurrences(activeRules, today)
@@ -167,28 +215,35 @@ class FinanceRepository(
 
     suspend fun buildBackupPayload(preferences: UserPreferences): MoneyBackupPayload =
         withContext(Dispatchers.IO) {
+            val customCats = customCategoryDao.getAllOnce().map { it.toDomain() }
             MoneyBackupPayload(
                 exportedAtMillis = System.currentTimeMillis(),
                 preferences = BackupPreferences(
                     currencyCode = preferences.currency.code,
                     monthlyBudgetCents = preferences.monthlyBudgetCents
                 ),
-                expenses = expenseDao.getAllOnce().map { it.toDomain() },
-                categoryBudgets = categoryBudgetDao.getAllOnce().map { it.toDomain() },
-                recurringRules = recurringRuleDao.getAllOnce().map { it.toDomain() },
-                templates = templateDao.getAllOnce().map { it.toDomain() }
+                customCategories = customCats,
+                expenses = expenseDao.getAllOnce().map { it.toDomain(customCats) },
+                categoryBudgets = categoryBudgetDao.getAllOnce().map { it.toDomain(customCats) },
+                recurringRules = recurringRuleDao.getAllOnce().map { it.toDomain(customCats) },
+                templates = templateDao.getAllOnce().map { it.toDomain(customCats) }
             )
         }
 
     suspend fun restoreBackup(payload: MoneyBackupPayload, replaceAll: Boolean) =
         withContext(Dispatchers.IO) {
             database.withTransaction {
+                val customToInsert = payload.customCategories.filter { !ExpenseCategory.isBuiltInId(it.id) }
                 if (replaceAll) {
                     expenseDao.deleteAll()
                     categoryBudgetDao.deleteAll()
                     recurringRuleDao.deleteAll()
                     templateDao.deleteAll()
+                    customCategoryDao.deleteAll()
 
+                    if (customToInsert.isNotEmpty()) {
+                        customCategoryDao.insertAll(customToInsert.map { it.toCustomEntity() })
+                    }
                     if (payload.expenses.isNotEmpty()) {
                         expenseDao.insertAll(payload.expenses.map { it.toEntity() })
                     }
@@ -202,6 +257,9 @@ class FinanceRepository(
                         templateDao.insertAll(payload.templates.map { it.toEntity() })
                     }
                 } else {
+                    if (customToInsert.isNotEmpty()) {
+                        customCategoryDao.insertAll(customToInsert.map { it.toCustomEntity() })
+                    }
                     if (payload.expenses.isNotEmpty()) {
                         expenseDao.insertAll(
                             payload.expenses.map { it.copy(id = 0L, recurringRuleId = null).toEntity() }
@@ -226,11 +284,14 @@ class FinanceRepository(
             categoryBudgetDao.deleteAll()
             recurringRuleDao.deleteAll()
             templateDao.deleteAll()
+            customCategoryDao.deleteAll()
         }
     }
 
-    private fun CategoryBudgetEntity.toDomain(): CategoryBudget = CategoryBudget(
-        category = ExpenseCategory.fromId(categoryId),
+    private fun CategoryBudgetEntity.toDomain(
+        customCategories: List<ExpenseCategory>
+    ): CategoryBudget = CategoryBudget(
+        category = ExpenseCategory.fromId(categoryId, customCategories),
         monthlyLimitCents = monthlyLimitCents,
         updatedAtMillis = updatedAtMillis
     )
@@ -241,11 +302,13 @@ class FinanceRepository(
         updatedAtMillis = updatedAtMillis
     )
 
-    private fun RecurringRuleEntity.toDomain(): RecurringRule = RecurringRule(
+    private fun RecurringRuleEntity.toDomain(
+        customCategories: List<ExpenseCategory>
+    ): RecurringRule = RecurringRule(
         id = id,
         title = title,
         amountCents = amountCents,
-        category = ExpenseCategory.fromId(categoryId),
+        category = ExpenseCategory.fromId(categoryId, customCategories),
         wallet = PaymentWallet.fromId(walletId),
         note = note,
         frequency = RecurringFrequency.fromId(frequency),
@@ -275,11 +338,13 @@ class FinanceRepository(
         createdAtMillis = createdAtMillis
     )
 
-    private fun ExpenseTemplateEntity.toDomain(): ExpenseTemplate = ExpenseTemplate(
+    private fun ExpenseTemplateEntity.toDomain(
+        customCategories: List<ExpenseCategory>
+    ): ExpenseTemplate = ExpenseTemplate(
         id = id,
         title = title,
         amountCents = amountCents,
-        category = ExpenseCategory.fromId(categoryId),
+        category = ExpenseCategory.fromId(categoryId, customCategories),
         wallet = PaymentWallet.fromId(walletId),
         note = note,
         usageCount = usageCount,

@@ -3,15 +3,22 @@ package com.xiaomi.moneymanager.data
 import com.xiaomi.moneymanager.domain.Expense
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
-class ExpenseRepository(private val dao: ExpenseDao) {
+class ExpenseRepository(
+    private val dao: ExpenseDao,
+    private val customCategoryDao: CustomCategoryDao
+) {
 
     fun observeAllExpenses(): Flow<List<Expense>> =
-        dao.observeAllExpenses().map { entities ->
-            entities.map { it.toDomain() }
+        combine(
+            dao.observeAllExpenses(),
+            customCategoryDao.observeAll()
+        ) { entities, customEntities ->
+            val customCats = customEntities.map { it.toDomain() }
+            entities.map { it.toDomain(customCats) }
         }
 
     suspend fun saveExpense(expense: Expense): Long = withContext(Dispatchers.IO) {
@@ -45,11 +52,30 @@ class ExpenseRepository(private val dao: ExpenseDao) {
     }
 
     companion object {
-        fun ExpenseEntity.toDomain(): Expense = Expense(
+        fun CustomCategoryEntity.toDomain(): ExpenseCategory = ExpenseCategory(
+            id = id,
+            displayName = displayName,
+            colorHex = colorHex,
+            iconKey = iconKey,
+            isBuiltIn = false
+        )
+
+        fun ExpenseCategory.toCustomEntity(createdAtMillis: Long = System.currentTimeMillis()): CustomCategoryEntity =
+            CustomCategoryEntity(
+                id = id,
+                displayName = displayName,
+                colorHex = colorHex,
+                iconKey = iconKey,
+                createdAtMillis = createdAtMillis
+            )
+
+        fun ExpenseEntity.toDomain(
+            customCategories: List<ExpenseCategory> = emptyList()
+        ): Expense = Expense(
             id = id,
             title = title,
             amountCents = amountCents,
-            category = ExpenseCategory.fromId(categoryId),
+            category = ExpenseCategory.fromId(categoryId, customCategories),
             date = LocalDate.ofEpochDay(dateEpochDay),
             note = note,
             createdAtMillis = createdAtMillis,

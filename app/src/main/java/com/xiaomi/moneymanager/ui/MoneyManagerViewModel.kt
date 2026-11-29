@@ -63,6 +63,8 @@ data class MoneyManagerUiState(
     val currency: CurrencyConfig = CurrencyConfig.USD,
     val monthlyBudgetCents: Long = UserPreferences.DEFAULT_BUDGET_CENTS,
     val allExpenses: List<Expense> = emptyList(),
+    val customCategories: List<ExpenseCategory> = emptyList(),
+    val allCategories: List<ExpenseCategory> = ExpenseCategory.entries,
     val categoryBudgets: List<CategoryBudget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
     val templates: List<ExpenseTemplate> = emptyList(),
@@ -135,6 +137,7 @@ data class MoneyManagerUiState(
 
 private data class FinanceBundle(
     val expenses: List<Expense>,
+    val customCategories: List<ExpenseCategory>,
     val categoryBudgets: List<CategoryBudget>,
     val recurringRules: List<RecurringRule>,
     val templates: List<ExpenseTemplate>
@@ -171,6 +174,7 @@ class MoneyManagerViewModel(
 
     private val financeBundleFlow = combine(
         expenseRepository.observeAllExpenses(),
+        financeRepository.observeCustomCategories(),
         financeRepository.observeCategoryBudgets(),
         financeRepository.observeRecurringRules(),
         financeRepository.observeTemplates(),
@@ -184,6 +188,8 @@ class MoneyManagerViewModel(
     ) { bundle, prefs, filters ->
         val today = LocalDate.now()
         val expenses = bundle.expenses
+        val customCategories = bundle.customCategories
+        val allCategories = ExpenseCategory.entries + customCategories
         val categoryBudgets = bundle.categoryBudgets
         val recurringRules = bundle.recurringRules
         val templates = bundle.templates
@@ -294,6 +300,8 @@ class MoneyManagerViewModel(
             currency = prefs.currency,
             monthlyBudgetCents = prefs.monthlyBudgetCents,
             allExpenses = expenses,
+            customCategories = customCategories,
+            allCategories = allCategories,
             categoryBudgets = categoryBudgets,
             recurringRules = recurringRules,
             templates = templates,
@@ -663,6 +671,44 @@ class MoneyManagerViewModel(
     fun postRecurringRuleNow(rule: RecurringRule) {
         viewModelScope.launch {
             financeRepository.postRecurringRuleNow(rule, LocalDate.now())
+        }
+    }
+
+    // --- Custom Categories (CRUD) ---
+
+    fun saveCustomCategory(
+        editingId: String?,
+        name: String,
+        colorHex: Long,
+        iconKey: String
+    ) {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) return
+        val resolvedId = editingId?.takeIf { it.isNotBlank() && !ExpenseCategory.isBuiltInId(it) }
+            ?: "custom_${System.currentTimeMillis()}"
+        viewModelScope.launch {
+            financeRepository.upsertCustomCategory(
+                ExpenseCategory(
+                    id = resolvedId,
+                    displayName = trimmedName,
+                    colorHex = colorHex,
+                    iconKey = iconKey,
+                    isBuiltIn = false
+                )
+            )
+        }
+    }
+
+    fun deleteCustomCategory(categoryId: String) {
+        if (ExpenseCategory.isBuiltInId(categoryId)) return
+        filterState.update { state ->
+            state.copy(
+                overviewCategoryFilter = state.overviewCategoryFilter?.takeIf { it.id != categoryId },
+                selectedChartCategory = state.selectedChartCategory?.takeIf { it.id != categoryId }
+            )
+        }
+        viewModelScope.launch {
+            financeRepository.deleteCustomCategory(categoryId)
         }
     }
 

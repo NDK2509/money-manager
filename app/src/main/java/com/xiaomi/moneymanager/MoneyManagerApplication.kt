@@ -14,7 +14,7 @@ class MoneyManagerApplication : Application() {
     }
 
     val expenseRepository: ExpenseRepository by lazy {
-        ExpenseRepository(database.expenseDao())
+        ExpenseRepository(database.expenseDao(), database.customCategoryDao())
     }
 
     val financeRepository: FinanceRepository by lazy {

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -26,13 +27,22 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,17 +64,29 @@ import com.xiaomi.moneymanager.data.PaymentWallet
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.ui.theme.color
 
-fun ExpenseCategory.icon(): ImageVector = when (this) {
-    ExpenseCategory.FOOD -> Icons.Rounded.Restaurant
-    ExpenseCategory.TRANSPORT -> Icons.Rounded.DirectionsCar
-    ExpenseCategory.SHOPPING -> Icons.Rounded.ShoppingBag
-    ExpenseCategory.BILLS -> Icons.AutoMirrored.Rounded.ReceiptLong
-    ExpenseCategory.ENTERTAINMENT -> Icons.Rounded.Movie
-    ExpenseCategory.HEALTH -> Icons.Rounded.Favorite
-    ExpenseCategory.EDUCATION -> Icons.Rounded.School
-    ExpenseCategory.HOUSING -> Icons.Rounded.Home
-    ExpenseCategory.OTHER -> Icons.Rounded.Category
+fun categoryIconForKey(iconKey: String): ImageVector = when (iconKey) {
+    "food" -> Icons.Rounded.Restaurant
+    "coffee" -> Icons.Rounded.LocalCafe
+    "transport" -> Icons.Rounded.DirectionsCar
+    "flight" -> Icons.Rounded.Flight
+    "shopping" -> Icons.Rounded.ShoppingBag
+    "gift" -> Icons.Rounded.CardGiftcard
+    "bills" -> Icons.AutoMirrored.Rounded.ReceiptLong
+    "phone" -> Icons.Rounded.PhoneAndroid
+    "entertainment" -> Icons.Rounded.Movie
+    "gaming" -> Icons.Rounded.SportsEsports
+    "music" -> Icons.Rounded.MusicNote
+    "health" -> Icons.Rounded.Favorite
+    "fitness" -> Icons.Rounded.FitnessCenter
+    "education" -> Icons.Rounded.School
+    "work" -> Icons.Rounded.Work
+    "housing" -> Icons.Rounded.Home
+    "pets" -> Icons.Rounded.Pets
+    "savings" -> Icons.Rounded.Savings
+    else -> Icons.Rounded.Category
 }
+
+fun ExpenseCategory.icon(): ImageVector = categoryIconForKey(iconKey)
 
 fun PaymentWallet.icon(): ImageVector = when (this) {
     PaymentWallet.CASH -> Icons.Rounded.Payments

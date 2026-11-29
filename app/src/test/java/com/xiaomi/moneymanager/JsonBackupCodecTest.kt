@@ -19,19 +19,27 @@ class JsonBackupCodecTest {
 
     @Test
     fun encodeAndDecode_roundTripsFullV2PayloadWithUtf8Escapes() {
+        val customPets = ExpenseCategory(
+            id = "custom_pets",
+            displayName = "Thú Cưng",
+            colorHex = 0xFF10B981,
+            iconKey = "pets",
+            isBuiltIn = false
+        )
         val payload = MoneyBackupPayload(
-            schemaVersion = 2,
+            schemaVersion = 3,
             exportedAtMillis = 1732800000000L,
             preferences = BackupPreferences(
                 currencyCode = "VND",
                 monthlyBudgetCents = 15_000_000_00L
             ),
+            customCategories = listOf(customPets),
             expenses = listOf(
                 Expense(
                     id = 42L,
                     title = "Phở \"Bò\" & Trà\nĐá",
                     amountCents = 6_500_00L,
-                    category = ExpenseCategory.FOOD,
+                    category = customPets,
                     date = LocalDate.of(2026, 11, 20),
                     note = "Line1\t\\Path",
                     createdAtMillis = 1732800000100L,
@@ -83,9 +91,10 @@ class JsonBackupCodecTest {
         assertTrue(decoded.isSuccess)
 
         val result = decoded.getOrThrow()
-        assertEquals(2, result.schemaVersion)
+        assertEquals(JsonBackupCodec.CURRENT_SCHEMA_VERSION, result.schemaVersion)
         assertEquals("VND", result.preferences.currencyCode)
         assertEquals(15_000_000_00L, result.preferences.monthlyBudgetCents)
+        assertEquals(payload.customCategories, result.customCategories)
         assertEquals(payload.expenses, result.expenses)
         assertEquals(payload.categoryBudgets, result.categoryBudgets)
         assertEquals(payload.recurringRules, result.recurringRules)
@@ -118,6 +127,12 @@ class JsonBackupCodecTest {
         assertEquals("Unicode Đồng", payload.expenses[0].title)
         assertEquals(ExpenseCategory.OTHER, payload.expenses[0].category)
         assertEquals(PaymentWallet.CASH, payload.expenses[0].wallet)
+
+        val v2Json = """{"schemaVersion": 2, "expenses": []}"""
+        val v2Result = JsonBackupCodec.decode(v2Json)
+        assertTrue(v2Result.isSuccess)
+        assertEquals(2, v2Result.getOrThrow().schemaVersion)
+        assertTrue(v2Result.getOrThrow().customCategories.isEmpty())
     }
 
     @Test

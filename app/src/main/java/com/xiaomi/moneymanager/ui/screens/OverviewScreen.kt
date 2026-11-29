@@ -689,7 +689,7 @@ fun OverviewScreen(
                         onClick = { onToggleCategoryFilter(null) },
                         label = { Text("All Categories") }
                     )
-                    ExpenseCategory.entries.forEach { cat ->
+                    state.allCategories.forEach { cat ->
                         FilterChip(
                             selected = state.overviewCategoryFilter == cat,
                             onClick = { onToggleCategoryFilter(cat) },

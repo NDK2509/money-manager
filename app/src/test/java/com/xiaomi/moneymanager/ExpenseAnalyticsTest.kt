@@ -320,4 +320,43 @@ class ExpenseAnalyticsTest {
         assertTrue(csv.contains("12.50"))
         assertTrue(csv.contains("'=SUM(A1:A2)"))
     }
+
+    @Test
+    fun customCategory_worksInBreakdownComparisonBudgetsAndInsights() {
+        val pets = ExpenseCategory(
+            id = "custom_pets",
+            displayName = "Pets",
+            colorHex = 0xFF10B981,
+            iconKey = "pets",
+            isBuiltIn = false
+        )
+        val prevYm = YearMonth.of(2026, 10)
+        val currYm = YearMonth.of(2026, 11)
+        val prevExpenses = listOf(expense(50_00L, pets, prevYm.atDay(10)))
+        val currExpenses = listOf(expense(100_00L, pets, currYm.atDay(5)))
+
+        val slices = ExpenseAnalytics.computeCategoryBreakdown(currExpenses)
+        assertEquals(1, slices.size)
+        assertEquals(pets, slices[0].category)
+
+        val comparison = ExpenseAnalytics.compareMonthlyDurations(
+            prevExpenses + currExpenses,
+            MonthlyDuration.singleMonth(prevYm),
+            MonthlyDuration.singleMonth(currYm)
+        )
+        assertEquals(pets, comparison.biggestIncrease?.category)
+        assertEquals(50_00L, comparison.biggestIncrease?.deltaCents)
+
+        val forecast = ExpenseAnalytics.computeSpendForecast(currExpenses, currYm, 200_00L, emptyList(), currYm.atDay(15))
+        val insights = ExpenseAnalytics.computeSpendingInsights(
+            expenses = currExpenses,
+            yearMonth = currYm,
+            previousMonthExpenses = prevExpenses,
+            monthlyBudgetCents = 200_00L,
+            categoryBudgetStatuses = emptyList(),
+            forecast = forecast,
+            today = currYm.atDay(15)
+        )
+        assertTrue(insights.any { it.type == InsightType.CATEGORY_SURGE && it.id == "surge_custom_pets" })
+    }
 }

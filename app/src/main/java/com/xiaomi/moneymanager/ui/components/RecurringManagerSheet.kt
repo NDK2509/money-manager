@@ -71,6 +71,7 @@ import java.util.Locale
 @Composable
 fun RecurringManagerSheet(
     currency: CurrencyConfig,
+    categories: List<ExpenseCategory>,
     rules: List<RecurringRule>,
     onSaveRule: (RecurringRule) -> Unit,
     onDeleteRule: (Long) -> Unit,
@@ -241,7 +242,7 @@ fun RecurringManagerSheet(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            ExpenseCategory.entries.forEach { cat ->
+                            categories.forEach { cat ->
                                 FilterChip(
                                     selected = selectedCategory == cat,
                                     onClick = { selectedCategory = cat },

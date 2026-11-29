@@ -296,6 +296,8 @@ fun MoneyManagerApp(
                         currency = state.currency,
                         monthlyBudgetCents = state.monthlyBudgetCents,
                         expenseCount = state.allExpenses.size,
+                        allCategories = state.allCategories,
+                        customCategories = state.customCategories,
                         categoryBudgetCount = state.categoryBudgets.size,
                         recurringRuleCount = state.recurringRules.size,
                         pendingRestorePayload = state.pendingRestorePayload,
@@ -308,6 +310,22 @@ fun MoneyManagerApp(
                             viewModel.setMonthlyBudget(it)
                             scope.launch {
                                 snackbarHostState.showSnackbar("Monthly budget updated")
+                            }
+                        },
+                        onSaveCustomCategory = { editingId, name, colorHex, iconKey ->
+                            haptics.heavyClick()
+                            viewModel.saveCustomCategory(editingId, name, colorHex, iconKey)
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (editingId == null) "Created category \"$name\"" else "Updated category \"$name\""
+                                )
+                            }
+                        },
+                        onDeleteCustomCategory = { categoryId ->
+                            haptics.click()
+                            viewModel.deleteCustomCategory(categoryId)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Category deleted; expenses moved to Other")
                             }
                         },
                         onOpenCategoryBudgets = {
@@ -396,6 +414,7 @@ fun MoneyManagerApp(
             editingExpense = state.editingExpense,
             initialDate = state.editorInitialDate,
             currency = state.currency,
+            categories = state.allCategories,
             templates = state.templates,
             onDismiss = viewModel::closeEditor,
             onSave = { title, amountCents, category, wallet, date, note, saveAsTemplate ->
@@ -412,6 +431,7 @@ fun MoneyManagerApp(
         CategoryBudgetsSheet(
             currency = state.currency,
             yearMonth = state.overviewMonth,
+            categories = state.allCategories,
             monthExpenses = state.allExpenses,
             budgets = state.categoryBudgets,
             onUpsertBudget = { category, limitCents ->
@@ -429,6 +449,7 @@ fun MoneyManagerApp(
     if (state.isRecurringManagerVisible) {
         RecurringManagerSheet(
             currency = state.currency,
+            categories = state.allCategories,
             rules = state.recurringRules,
             onSaveRule = { rule ->
                 haptics.click()

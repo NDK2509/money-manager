@@ -29,4 +29,7 @@ interface ExpenseTemplateDao {
 
     @Query("DELETE FROM expense_templates")
     suspend fun deleteAll()
+
+    @Query("UPDATE expense_templates SET categoryId = :fallbackId WHERE categoryId = :oldId")
+    suspend fun reassignCategory(oldId: String, fallbackId: String)
 }

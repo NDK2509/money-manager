@@ -39,4 +39,7 @@ interface RecurringRuleDao {
 
     @Query("DELETE FROM recurring_rules")
     suspend fun deleteAll()
+
+    @Query("UPDATE recurring_rules SET categoryId = :fallbackId WHERE categoryId = :oldId")
+    suspend fun reassignCategory(oldId: String, fallbackId: String)
 }

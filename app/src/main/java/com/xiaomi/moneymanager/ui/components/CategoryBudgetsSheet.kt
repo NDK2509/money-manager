@@ -55,6 +55,7 @@ import java.util.Locale
 fun CategoryBudgetsSheet(
     currency: CurrencyConfig,
     yearMonth: YearMonth,
+    categories: List<ExpenseCategory>,
     monthExpenses: List<Expense>,
     budgets: List<CategoryBudget>,
     onUpsertBudget: (ExpenseCategory, Long) -> Unit,
@@ -70,9 +71,9 @@ fun CategoryBudgetsSheet(
             .mapValues { (_, list) -> list.sumOf { it.amountCents } }
     }
 
-    val inputs = remember(currency) {
+    val inputs = remember(currency, categories) {
         mutableStateMapOf<ExpenseCategory, String>().apply {
-            ExpenseCategory.entries.forEach { cat ->
+            categories.forEach { cat ->
                 val limit = budgetMap[cat]?.monthlyLimitCents
                 put(cat, if (limit != null) MoneyFormatter.formatEditableMajor(limit, currency) else "")
             }
@@ -82,8 +83,8 @@ fun CategoryBudgetsSheet(
         mutableStateMapOf<ExpenseCategory, Boolean>()
     }
 
-    LaunchedEffect(budgets, currency) {
-        ExpenseCategory.entries.forEach { cat ->
+    LaunchedEffect(budgets, currency, categories) {
+        categories.forEach { cat ->
             if (dirtyCategories[cat] != true) {
                 val limit = budgetMap[cat]?.monthlyLimitCents
                 inputs[cat] = if (limit != null) MoneyFormatter.formatEditableMajor(limit, currency) else ""
@@ -135,7 +136,7 @@ fun CategoryBudgetsSheet(
                 }
             }
 
-            ExpenseCategory.entries.forEach { category ->
+            categories.forEach { category ->
                 val spent = spentByCategory[category] ?: 0L
                 val existingLimit = budgetMap[category]?.monthlyLimitCents
                 val rawText = inputs[category].orEmpty()
