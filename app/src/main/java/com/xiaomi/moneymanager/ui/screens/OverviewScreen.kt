@@ -27,7 +27,6 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventRepeat
@@ -43,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -90,7 +88,6 @@ fun OverviewScreen(
     onOpenCategoryBudgets: () -> Unit,
     onOpenRecurringManager: () -> Unit,
     onLogTemplate: (ExpenseTemplate) -> Unit,
-    onLoadSampleData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val monthFormatter = remember { DateTimeFormatter.ofPattern("MMM yyyy", Locale.US) }
@@ -757,29 +754,20 @@ fun OverviewScreen(
                         )
                         Text(
                             text = if (state.allExpenses.isEmpty()) {
-                                "Tap Add Expense to record your first transaction, or load 4 months of sample data to explore budgets, recurring bills, insights, and charts."
+                                "Tap Add Expense to record your first transaction and track budgets, recurring bills, insights, and charts."
                             } else {
                                 "Try switching months, clearing filters, or adding an expense."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Button(
+                            onClick = onAddExpense,
                             modifier = Modifier.padding(top = 4.dp)
                         ) {
-                            Button(onClick = onAddExpense) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Add Expense")
-                            }
-                            if (state.allExpenses.isEmpty()) {
-                                OutlinedButton(onClick = onLoadSampleData) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Sample Data")
-                                }
-                            }
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Expense")
                         }
                     }
                 }

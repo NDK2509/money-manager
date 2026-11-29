@@ -8,7 +8,6 @@ import com.xiaomi.moneymanager.data.ExpenseCategory
 import com.xiaomi.moneymanager.data.ExpenseRepository
 import com.xiaomi.moneymanager.data.FinanceRepository
 import com.xiaomi.moneymanager.data.PaymentWallet
-import com.xiaomi.moneymanager.data.SampleDataGenerator
 import com.xiaomi.moneymanager.data.UserPreferences
 import com.xiaomi.moneymanager.data.UserPreferencesRepository
 import com.xiaomi.moneymanager.domain.CategoryBudget
@@ -678,15 +677,6 @@ class MoneyManagerViewModel(
     fun setMonthlyBudget(budgetCents: Long) {
         viewModelScope.launch {
             preferencesRepository.setMonthlyBudgetCents(budgetCents)
-        }
-    }
-
-    fun loadSampleData() {
-        viewModelScope.launch {
-            val today = LocalDate.now()
-            val samples = SampleDataGenerator.generate(today)
-            val defaults = SampleDataGenerator.generateSupportingDefaults(today)
-            financeRepository.seedSampleWithDefaults(samples, defaults)
         }
     }
 

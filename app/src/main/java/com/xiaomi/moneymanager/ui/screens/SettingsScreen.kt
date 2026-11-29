@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -74,7 +73,6 @@ fun SettingsScreen(
     onSaveBudget: (Long) -> Unit,
     onOpenCategoryBudgets: () -> Unit,
     onOpenRecurringManager: () -> Unit,
-    onLoadSampleData: () -> Unit,
     onExportCsv: () -> Unit,
     onExportJsonBackup: () -> Unit,
     onRestoreJsonBackup: () -> Unit,
@@ -348,17 +346,6 @@ fun SettingsScreen(
                         subtitle = if (expenseCount > 0) "Spreadsheet-ready export ($expenseCount items)" else "No expenses to export",
                         enabled = expenseCount > 0,
                         onClick = onExportCsv
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 18.dp),
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                    )
-                    SettingsActionRow(
-                        icon = Icons.Rounded.AutoAwesome,
-                        tint = MoneyColors.AmberWarning,
-                        title = "Load 4-Month Sample Data",
-                        subtitle = "Populate sample expenses, caps, recurring rules & templates",
-                        onClick = onLoadSampleData
                     )
                 }
             }

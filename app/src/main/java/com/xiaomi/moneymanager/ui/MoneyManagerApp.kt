@@ -220,10 +220,6 @@ fun MoneyManagerApp(
                                     }
                                 }
                             }
-                        },
-                        onLoadSampleData = {
-                            haptics.heavyClick()
-                            viewModel.loadSampleData()
                         }
                     )
 
@@ -321,13 +317,6 @@ fun MoneyManagerApp(
                         onOpenRecurringManager = {
                             haptics.tick()
                             viewModel.openRecurringManager()
-                        },
-                        onLoadSampleData = {
-                            haptics.heavyClick()
-                            viewModel.loadSampleData()
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Sample data added")
-                            }
                         },
                         onExportCsv = {
                             exportCsvLauncher.launch("money-manager-expenses-${LocalDate.now()}.csv")

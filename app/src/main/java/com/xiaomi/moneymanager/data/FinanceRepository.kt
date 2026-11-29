@@ -165,29 +165,6 @@ class FinanceRepository(
             }
         }
 
-    suspend fun seedSampleWithDefaults(
-        expenses: List<Expense>,
-        defaults: SampleSupportingDefaults
-    ) = withContext(Dispatchers.IO) {
-        database.withTransaction {
-            val wasEmpty = expenseDao.count() == 0
-            if (expenses.isNotEmpty()) {
-                expenseDao.insertAll(expenses.map { it.toEntity() })
-            }
-            if (wasEmpty) {
-                if (categoryBudgetDao.getAllOnce().isEmpty() && defaults.categoryBudgets.isNotEmpty()) {
-                    categoryBudgetDao.insertAll(defaults.categoryBudgets.map { it.toEntity() })
-                }
-                if (recurringRuleDao.getAllOnce().isEmpty() && defaults.recurringRules.isNotEmpty()) {
-                    recurringRuleDao.insertAll(defaults.recurringRules.map { it.toEntity() })
-                }
-                if (templateDao.getAllOnce().isEmpty() && defaults.templates.isNotEmpty()) {
-                    templateDao.insertAll(defaults.templates.map { it.toEntity() })
-                }
-            }
-        }
-    }
-
     suspend fun buildBackupPayload(preferences: UserPreferences): MoneyBackupPayload =
         withContext(Dispatchers.IO) {
             MoneyBackupPayload(
