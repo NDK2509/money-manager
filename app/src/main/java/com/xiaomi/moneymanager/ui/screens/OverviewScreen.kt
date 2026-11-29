@@ -693,6 +693,14 @@ fun OverviewScreen(
                         FilterChip(
                             selected = state.overviewCategoryFilter == cat,
                             onClick = { onToggleCategoryFilter(cat) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = cat.icon(),
+                                    contentDescription = null,
+                                    tint = cat.color(),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
                             label = { Text(cat.displayName.substringBefore(" &")) }
                         )
                     }
