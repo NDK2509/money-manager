@@ -345,6 +345,7 @@ fun MoneyManagerApp(
                         allCategories = state.allCategories,
                         customCategories = state.customCategories,
                         categoryBudgetCount = state.categoryBudgets.size,
+                        weightedCategoryCount = state.overviewCategoryCapacityStatuses.size,
                         recurringRuleCount = state.recurringRules.size,
                         pendingRestorePayload = state.pendingRestorePayload,
                         onSelectCurrency = {
@@ -353,9 +354,16 @@ fun MoneyManagerApp(
                         },
                         onSaveBudget = {
                             haptics.click()
+                            val autoSync = state.categoryCapacityWeights.isValidTotal
                             viewModel.setMonthlyBudget(it)
                             scope.launch {
-                                snackbarHostState.showSnackbar("Monthly budget updated")
+                                snackbarHostState.showSnackbar(
+                                    if (autoSync) {
+                                        "Monthly budget updated & category capacities synced"
+                                    } else {
+                                        "Monthly budget updated"
+                                    }
+                                )
                             }
                         },
                         onSaveCustomCategory = { editingId, name, colorHex, iconKey ->
@@ -529,9 +537,27 @@ fun MoneyManagerApp(
         CategoryBudgetsSheet(
             currency = state.currency,
             yearMonth = state.overviewMonth,
+            monthlyBudgetCents = state.monthlyBudgetCents,
             categories = state.allCategories,
             monthExpenses = state.allExpenses,
             budgets = state.categoryBudgets,
+            capacityWeights = state.categoryCapacityWeights,
+            onSaveCapacityWeights = { weights ->
+                haptics.heavyClick()
+                viewModel.saveCategoryCapacityWeights(weights) { count ->
+                    viewModel.closeCategoryBudgets()
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Synced capacities for $count categories")
+                    }
+                }
+            },
+            onClearCapacityWeights = {
+                haptics.click()
+                viewModel.clearCategoryCapacityWeights()
+                scope.launch {
+                    snackbarHostState.showSnackbar("Category % auto-sync disabled")
+                }
+            },
             onUpsertBudget = { category, limitCents ->
                 haptics.click()
                 viewModel.upsertCategoryBudget(category, limitCents)

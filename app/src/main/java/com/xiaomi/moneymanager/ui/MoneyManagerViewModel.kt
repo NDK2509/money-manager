@@ -12,6 +12,9 @@ import com.xiaomi.moneymanager.data.UserPreferences
 import com.xiaomi.moneymanager.data.UserPreferencesRepository
 import com.xiaomi.moneymanager.domain.CategoryBudget
 import com.xiaomi.moneymanager.domain.CategoryBudgetStatus
+import com.xiaomi.moneymanager.domain.CategoryCapacityEngine
+import com.xiaomi.moneymanager.domain.CategoryCapacityStatus
+import com.xiaomi.moneymanager.domain.CategoryCapacityWeights
 import com.xiaomi.moneymanager.domain.CategorySlice
 import com.xiaomi.moneymanager.domain.ChartBarPoint
 import com.xiaomi.moneymanager.domain.ChartRangePreset
@@ -96,6 +99,8 @@ data class MoneyManagerUiState(
         paceStatus = SpendPaceStatus.ON_TRACK
     ),
     val overviewInsights: List<SpendingInsight> = emptyList(),
+    val categoryCapacityWeights: CategoryCapacityWeights = CategoryCapacityWeights(),
+    val overviewCategoryCapacityStatuses: List<CategoryCapacityStatus> = emptyList(),
 
     // Calendar tab
     val calendarMonth: YearMonth = YearMonth.now(),
@@ -274,6 +279,12 @@ class MoneyManagerViewModel(
             today = today,
             currency = prefs.currency
         )
+        val capacityStatuses = CategoryCapacityEngine.computeStatuses(
+            monthlyBudgetCents = prefs.monthlyBudgetCents,
+            monthExpenses = overviewMonthExpenses,
+            weights = prefs.categoryCapacityWeights,
+            allCategories = allCategories
+        )
 
         // Calendar calculations
         val calendarStats = ExpenseAnalytics.computeMonthlyCalendarStats(
@@ -354,6 +365,8 @@ class MoneyManagerViewModel(
             overviewMonthlyCommitmentCents = monthlyCommitment,
             overviewSpendForecast = spendForecast,
             overviewInsights = insights,
+            categoryCapacityWeights = prefs.categoryCapacityWeights,
+            overviewCategoryCapacityStatuses = capacityStatuses,
             calendarMonth = filters.calendarMonth,
             selectedCalendarDate = filters.selectedCalendarDate,
             calendarStats = calendarStats,
@@ -818,6 +831,21 @@ class MoneyManagerViewModel(
         }
         viewModelScope.launch {
             financeRepository.deleteCustomCategory(categoryId)
+            val prefs = preferencesRepository.preferencesFlow.first()
+            val weights = prefs.categoryCapacityWeights
+            if (weights.weightFor(categoryId) > 0) {
+                val updatedWeights = weights.withoutCategoryReassigningToOther(categoryId)
+                preferencesRepository.setCategoryCapacityWeights(updatedWeights)
+                if (updatedWeights.isValidTotal) {
+                    val remainingCategories = uiState.value.allCategories.filter { it.id != categoryId }
+                    val splits = CategoryCapacityEngine.computeCategoryCapSplits(
+                        monthlyBudgetCents = prefs.monthlyBudgetCents,
+                        weights = updatedWeights,
+                        allCategories = remainingCategories
+                    )
+                    financeRepository.replaceCategoryBudgets(splits)
+                }
+            }
         }
     }
 
@@ -832,6 +860,42 @@ class MoneyManagerViewModel(
     fun setMonthlyBudget(budgetCents: Long) {
         viewModelScope.launch {
             preferencesRepository.setMonthlyBudgetCents(budgetCents)
+            val currentState = uiState.value
+            val weights = currentState.categoryCapacityWeights
+            if (weights.isValidTotal) {
+                val splits = CategoryCapacityEngine.computeCategoryCapSplits(
+                    monthlyBudgetCents = budgetCents,
+                    weights = weights,
+                    allCategories = currentState.allCategories
+                )
+                financeRepository.replaceCategoryBudgets(splits)
+            }
+        }
+    }
+
+    // --- Percentage-Weighted Category Capacity Sync ---
+
+    fun saveCategoryCapacityWeights(
+        weights: CategoryCapacityWeights,
+        onSynced: (Int) -> Unit = {}
+    ) {
+        if (!weights.isValidTotal) return
+        val currentState = uiState.value
+        val splits = CategoryCapacityEngine.computeCategoryCapSplits(
+            monthlyBudgetCents = currentState.monthlyBudgetCents,
+            weights = weights,
+            allCategories = currentState.allCategories
+        )
+        viewModelScope.launch {
+            preferencesRepository.setCategoryCapacityWeights(weights)
+            financeRepository.replaceCategoryBudgets(splits)
+            onSynced(splits.size)
+        }
+    }
+
+    fun clearCategoryCapacityWeights() {
+        viewModelScope.launch {
+            preferencesRepository.setCategoryCapacityWeights(CategoryCapacityWeights())
         }
     }
 
@@ -859,6 +923,8 @@ class MoneyManagerViewModel(
             if (replaceAll) {
                 preferencesRepository.setCurrency(CurrencyConfig.fromCode(payload.preferences.currencyCode))
                 preferencesRepository.setMonthlyBudgetCents(payload.preferences.monthlyBudgetCents)
+                val restoredWeights = CategoryCapacityWeights.decode(payload.preferences.categoryCapacityWeights)
+                preferencesRepository.setCategoryCapacityWeights(restoredWeights)
             }
             financeRepository.syncDueRecurringRules(LocalDate.now())
             onComplete()

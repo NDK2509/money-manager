@@ -10,7 +10,8 @@ import java.time.format.DateTimeParseException
 
 data class BackupPreferences(
     val currencyCode: String = CurrencyConfig.USD.code,
-    val monthlyBudgetCents: Long = UserPreferences.DEFAULT_BUDGET_CENTS
+    val monthlyBudgetCents: Long = UserPreferences.DEFAULT_BUDGET_CENTS,
+    val categoryCapacityWeights: String = ""
 )
 
 data class MoneyBackupPayload(
@@ -30,7 +31,7 @@ data class MoneyBackupPayload(
  */
 object JsonBackupCodec {
 
-    const val CURRENT_SCHEMA_VERSION = 4
+    const val CURRENT_SCHEMA_VERSION = 5
     const val MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MiB
     private const val MAX_NESTING_DEPTH = 64
 
@@ -42,7 +43,8 @@ object JsonBackupCodec {
 
         sb.append("  \"preferences\": {\n")
         sb.append("    \"currencyCode\": ").append(quote(payload.preferences.currencyCode)).append(",\n")
-        sb.append("    \"monthlyBudgetCents\": ").append(payload.preferences.monthlyBudgetCents).append("\n")
+        sb.append("    \"monthlyBudgetCents\": ").append(payload.preferences.monthlyBudgetCents).append(",\n")
+        sb.append("    \"categoryCapacityWeights\": ").append(quote(payload.preferences.categoryCapacityWeights)).append("\n")
         sb.append("  },\n")
 
         sb.append("  \"customCategories\": [\n")
@@ -177,7 +179,11 @@ object JsonBackupCodec {
                 if (budget <= 0L) {
                     return Result.failure(IllegalArgumentException("monthlyBudgetCents must be positive"))
                 }
-                BackupPreferences(currencyCode = code, monthlyBudgetCents = budget)
+                BackupPreferences(
+                    currencyCode = code,
+                    monthlyBudgetCents = budget,
+                    categoryCapacityWeights = (prefsObj["categoryCapacityWeights"] as? String).orEmpty()
+                )
             } else {
                 BackupPreferences()
             }

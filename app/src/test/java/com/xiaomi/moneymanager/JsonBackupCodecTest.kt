@@ -32,7 +32,8 @@ class JsonBackupCodecTest {
             exportedAtMillis = 1732800000000L,
             preferences = BackupPreferences(
                 currencyCode = "VND",
-                monthlyBudgetCents = 15_000_000_00L
+                monthlyBudgetCents = 15_000_000_00L,
+                categoryCapacityWeights = "bills:30,custom_pets:20,food:50"
             ),
             customCategories = listOf(customPets),
             expenses = listOf(
@@ -105,6 +106,7 @@ class JsonBackupCodecTest {
         assertEquals(JsonBackupCodec.CURRENT_SCHEMA_VERSION, result.schemaVersion)
         assertEquals("VND", result.preferences.currencyCode)
         assertEquals(15_000_000_00L, result.preferences.monthlyBudgetCents)
+        assertEquals("bills:30,custom_pets:20,food:50", result.preferences.categoryCapacityWeights)
         assertEquals(payload.customCategories, result.customCategories)
         assertEquals(payload.expenses, result.expenses)
         assertEquals(payload.categoryBudgets, result.categoryBudgets)

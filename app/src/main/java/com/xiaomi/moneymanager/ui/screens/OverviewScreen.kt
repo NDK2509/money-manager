@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Insights
@@ -56,10 +58,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.ExpenseCategory
 import com.xiaomi.moneymanager.data.MoneyFormatter
 import com.xiaomi.moneymanager.data.PaymentWallet
 import com.xiaomi.moneymanager.domain.BudgetAlertLevel
+import com.xiaomi.moneymanager.domain.CategoryCapacityStatus
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.domain.ExpenseTemplate
 import com.xiaomi.moneymanager.domain.InsightSeverity
@@ -332,7 +336,12 @@ fun OverviewScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (state.categoryBudgets.isEmpty()) "Set limits" else "${state.categoryBudgets.size} configured",
+                                text = when {
+                                    state.overviewCategoryCapacityStatuses.isNotEmpty() ->
+                                        "${state.overviewCategoryCapacityStatuses.size} synced by %"
+                                    state.categoryBudgets.isEmpty() -> "Set % weights"
+                                    else -> "${state.categoryBudgets.size} configured"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -380,6 +389,16 @@ fun OverviewScreen(
                     }
                 }
             }
+        }
+
+        // Percentage-Weighted Category Capacity Split Card
+        item {
+            CategoryCapacitySplitCard(
+                monthlyBudgetCents = state.monthlyBudgetCents,
+                statuses = state.overviewCategoryCapacityStatuses,
+                currency = state.currency,
+                onClick = onOpenCategoryBudgets
+            )
         }
 
         // Active Debts Strip
@@ -865,6 +884,96 @@ fun OverviewScreen(
                         onClick = { onEditExpense(expense) },
                         onDelete = { onDeleteExpense(expense) }
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryCapacitySplitCard(
+    monthlyBudgetCents: Long,
+    statuses: List<CategoryCapacityStatus>,
+    currency: CurrencyConfig,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Category Capacity Split",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (statuses.isNotEmpty()) {
+                            "${MoneyFormatter.formatCompact(monthlyBudgetCents, currency)}/mo • ${statuses.size} categories synced"
+                        } else {
+                            "Assign % weights to auto-split your monthly capacity"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (statuses.isNotEmpty()) "Edit" else "Set %",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            if (statuses.isNotEmpty()) {
+                // Proportional multi-category bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    statuses.forEach { status ->
+                        if (status.percent > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(status.percent.toFloat())
+                                    .fillMaxHeight()
+                                    .background(status.category.color())
+                            )
+                        }
+                    }
                 }
             }
         }

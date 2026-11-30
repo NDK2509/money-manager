@@ -112,6 +112,26 @@ class FinanceRepository(
         categoryBudgetDao.deleteByCategoryId(category.id)
     }
 
+    suspend fun replaceCategoryBudgets(limits: Map<ExpenseCategory, Long>) =
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val entities = limits.entries
+                .filter { it.value >= 100L }
+                .map { (category, limitCents) ->
+                    CategoryBudgetEntity(
+                        categoryId = category.id,
+                        monthlyLimitCents = limitCents,
+                        updatedAtMillis = now
+                    )
+                }
+            database.withTransaction {
+                categoryBudgetDao.deleteAll()
+                if (entities.isNotEmpty()) {
+                    categoryBudgetDao.insertAll(entities)
+                }
+            }
+        }
+
     suspend fun saveRecurringRule(rule: RecurringRule): Long = withContext(Dispatchers.IO) {
         val entity = rule.toEntity()
         if (rule.id == 0L) {
@@ -243,7 +263,8 @@ class FinanceRepository(
                 exportedAtMillis = System.currentTimeMillis(),
                 preferences = BackupPreferences(
                     currencyCode = preferences.currency.code,
-                    monthlyBudgetCents = preferences.monthlyBudgetCents
+                    monthlyBudgetCents = preferences.monthlyBudgetCents,
+                    categoryCapacityWeights = preferences.categoryCapacityWeights.encode()
                 ),
                 customCategories = customCats,
                 expenses = expenseDao.getAllOnce().map { it.toDomain(customCats) },

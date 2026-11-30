@@ -86,6 +86,7 @@ fun SettingsScreen(
     allCategories: List<ExpenseCategory>,
     customCategories: List<ExpenseCategory>,
     categoryBudgetCount: Int,
+    weightedCategoryCount: Int,
     recurringRuleCount: Int,
     pendingRestorePayload: MoneyBackupPayload?,
     onSelectCurrency: (CurrencyConfig) -> Unit,
@@ -331,8 +332,12 @@ fun SettingsScreen(
                     SettingsActionRow(
                         icon = Icons.Rounded.Tune,
                         tint = MaterialTheme.colorScheme.primary,
-                        title = "Category Caps",
-                        subtitle = "$categoryBudgetCount active category limits",
+                        title = "Category Caps & % Split",
+                        subtitle = if (weightedCategoryCount > 0) {
+                            "$weightedCategoryCount categories synced by %"
+                        } else {
+                            "$categoryBudgetCount active category limits"
+                        },
                         onClick = onOpenCategoryBudgets
                     )
                     HorizontalDivider(
