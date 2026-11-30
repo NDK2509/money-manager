@@ -119,7 +119,7 @@ is_ip_port() {
 }
 
 list_attached_serials() {
-    adb devices | awk 'NR > 1 && $2 == "device" { print $1 }'
+    adb devices | awk -F'\t' 'NR > 1 && $2 == "device" { print $1 }'
 }
 
 TARGET=""
@@ -152,7 +152,7 @@ else
 
     # Priority 3: Discover _adb-tls-connect._tcp via mDNS and connect via direct IP:PORT
     if [[ -z "$TARGET" ]]; then
-        MDNS_IP_PORT="$(adb mdns services 2>/dev/null | awk '/_adb-tls-connect\._tcp/ { print $3; exit }' || true)"
+        MDNS_IP_PORT="$(adb mdns services 2>/dev/null | awk -F'\t' '$2 == "_adb-tls-connect._tcp" { print $3; exit }' || true)"
         if [[ -n "$MDNS_IP_PORT" ]] && is_ip_port "$MDNS_IP_PORT"; then
             log "Discovered wireless ADB endpoint $MDNS_IP_PORT via mDNS; connecting directly"
             if adb connect "$MDNS_IP_PORT"; then
