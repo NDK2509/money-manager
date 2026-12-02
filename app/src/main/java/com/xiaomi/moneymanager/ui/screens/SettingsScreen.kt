@@ -1,6 +1,7 @@
 package com.xiaomi.moneymanager.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Tune
@@ -72,6 +74,8 @@ import com.xiaomi.moneymanager.data.MoneyFormatter
 import com.xiaomi.moneymanager.domain.MoneyBackupPayload
 import com.xiaomi.moneymanager.ui.components.AmountInputFormatter
 import com.xiaomi.moneymanager.ui.components.CategoryBadge
+import com.xiaomi.moneymanager.ui.components.CategoryColorPicker
+import com.xiaomi.moneymanager.ui.components.ColorHexUtils
 import com.xiaomi.moneymanager.ui.components.DotGroupingVisualTransformation
 import com.xiaomi.moneymanager.ui.components.categoryIconForKey
 import com.xiaomi.moneymanager.ui.theme.MoneyColors
@@ -500,6 +504,9 @@ private fun CategoryManagerView(
     var selectedIconKey by remember(editingCategory, showForm) {
         mutableStateOf(editingCategory?.iconKey ?: CategoryPalette.iconKeys.first())
     }
+    var showColorPicker by remember(editingCategory, showForm) {
+        mutableStateOf(editingCategory != null && editingCategory?.colorHex !in CategoryPalette.colorSwatches)
+    }
     var nameError by remember { mutableStateOf<String?>(null) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
 
@@ -678,11 +685,67 @@ private fun CategoryManagerView(
                             }
                         }
 
-                        Text(
-                            text = "Color",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Color",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (showColorPicker) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                },
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (showColorPicker) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { showColorPicker = !showColorPicker }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(selectedColorHex))
+                                    )
+                                    Text(
+                                        text = ColorHexUtils.formatHex(selectedColorHex),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Palette,
+                                        contentDescription = "Toggle custom color picker",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = if (showColorPicker) "Hide" else "Custom",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CategoryPalette.colorSwatches.chunked(6).forEach { rowColors ->
@@ -718,6 +781,13 @@ private fun CategoryManagerView(
                                     }
                                 }
                             }
+                        }
+
+                        AnimatedVisibility(visible = showColorPicker) {
+                            CategoryColorPicker(
+                                selectedColorHex = selectedColorHex,
+                                onColorSelected = { selectedColorHex = it }
+                            )
                         }
 
                         Button(

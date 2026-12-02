@@ -16,13 +16,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -30,7 +37,14 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Hotel
+import androidx.compose.material.icons.rounded.LocalBar
 import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.LocalGroceryStore
+import androidx.compose.material.icons.rounded.LocalLaundryService
+import androidx.compose.material.icons.rounded.LocalParking
+import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Payments
@@ -42,6 +56,10 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.TwoWheeler
+import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,6 +101,24 @@ fun categoryIconForKey(iconKey: String): ImageVector = when (iconKey) {
     "housing" -> Icons.Rounded.Home
     "pets" -> Icons.Rounded.Pets
     "savings" -> Icons.Rounded.Savings
+    "laundry" -> Icons.Rounded.LocalLaundryService
+    "grocery" -> Icons.Rounded.LocalGroceryStore
+    "drinks" -> Icons.Rounded.LocalBar
+    "fuel" -> Icons.Rounded.LocalGasStation
+    "motorbike" -> Icons.Rounded.TwoWheeler
+    "parking" -> Icons.Rounded.LocalParking
+    "clothes" -> Icons.Rounded.Checkroom
+    "beauty" -> Icons.Rounded.ContentCut
+    "cleaning" -> Icons.Rounded.CleaningServices
+    "electricity" -> Icons.Rounded.Bolt
+    "water" -> Icons.Rounded.WaterDrop
+    "wifi" -> Icons.Rounded.Wifi
+    "medicine" -> Icons.Rounded.Medication
+    "baby" -> Icons.Rounded.ChildCare
+    "repair" -> Icons.Rounded.Build
+    "books" -> Icons.AutoMirrored.Rounded.MenuBook
+    "hotel" -> Icons.Rounded.Hotel
+    "charity" -> Icons.Rounded.VolunteerActivism
     else -> Icons.Rounded.Category
 }
 

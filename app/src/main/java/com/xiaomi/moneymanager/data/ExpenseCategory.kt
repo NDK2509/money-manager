@@ -80,6 +80,24 @@ object CategoryPalette {
         "work",
         "housing",
         "pets",
-        "savings"
+        "savings",
+        "laundry",
+        "grocery",
+        "drinks",
+        "fuel",
+        "motorbike",
+        "parking",
+        "clothes",
+        "beauty",
+        "cleaning",
+        "electricity",
+        "water",
+        "wifi",
+        "medicine",
+        "baby",
+        "repair",
+        "books",
+        "hotel",
+        "charity"
     )
 }
