@@ -1246,7 +1246,8 @@ class MoneyManagerViewModel(
                 aiOutcome = aiOutcome,
                 fallbackDraft = fallbackDraft,
                 pendingDraft = currentSession.pendingDraft,
-                categories = snapshot.allCategories
+                categories = snapshot.allCategories,
+                originalUserMessage = trimmed
             )
             val draft = merged.draft
 

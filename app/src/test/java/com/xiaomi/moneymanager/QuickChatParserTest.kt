@@ -395,4 +395,67 @@ class QuickChatParserTest {
 
         assertEquals(ExpenseCategory.FOOD.id, merged.draft.categoryId)
     }
+
+    @Test
+    fun `prompt instructs never translating user language while keeping original wording`() {
+        val prompt = QuickChatParser.buildAiCorePrompt(
+            userMessage = "Bought shirt and pants 100k",
+            pendingDraft = null,
+            today = today,
+            currency = CurrencyConfig.VND,
+            categories = defaultCategories,
+            creditors = sampleCreditors
+        )
+
+        assertTrue(prompt.contains("NEVER translate title, note, or personName"))
+        assertTrue(prompt.contains("SAME language as the user message"))
+    }
+
+    @Test
+    fun `preserves non-ASCII user title and rejects translated English override while keeping category`() {
+        val nonAsciiInput = "\u670d\u3092\u8cfc\u5165 100k"
+        val translatedAi = QuickChatParser.parseAiJsonResponse(
+            rawText = """
+                {"recordType":"expense","title":"Buy clothes","amountMajor":100000,"categoryId":"shopping","categoryHint":"clothes","note":"Clothing purchase"}
+            """.trimIndent(),
+            today = today,
+            categories = defaultCategories
+        )
+        val fallback = QuickChatParser.parseLocalFallback(
+            input = nonAsciiInput,
+            pendingDraft = null,
+            today = today,
+            currency = CurrencyConfig.VND,
+            categories = defaultCategories,
+            creditors = sampleCreditors
+        )
+        val merged = QuickChatParser.mergeWithAiAndFallback(
+            aiOutcome = translatedAi,
+            fallbackDraft = fallback,
+            pendingDraft = null,
+            categories = defaultCategories,
+            originalUserMessage = nonAsciiInput
+        )
+
+        assertEquals(ExpenseCategory.SHOPPING.id, merged.draft.categoryId)
+        assertEquals("\u670d\u3092\u8cfc\u5165", merged.draft.title)
+        assertEquals("", merged.draft.note)
+
+        val preservedAi = QuickChatParser.parseAiJsonResponse(
+            rawText = """
+                {"recordType":"expense","title":"\u670d\u3092\u8cfc\u5165","amountMajor":100000,"categoryId":"shopping","categoryHint":"clothes","note":null}
+            """.trimIndent(),
+            today = today,
+            categories = defaultCategories
+        )
+        val mergedPreserved = QuickChatParser.mergeWithAiAndFallback(
+            aiOutcome = preservedAi,
+            fallbackDraft = fallback,
+            pendingDraft = null,
+            categories = defaultCategories,
+            originalUserMessage = nonAsciiInput
+        )
+        assertEquals("\u670d\u3092\u8cfc\u5165", mergedPreserved.draft.title)
+        assertEquals(ExpenseCategory.SHOPPING.id, mergedPreserved.draft.categoryId)
+    }
 }

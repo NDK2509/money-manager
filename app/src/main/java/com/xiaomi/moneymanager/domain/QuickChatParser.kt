@@ -171,12 +171,12 @@ object QuickChatParser {
             appendLine("1) Output ONLY valid flat JSON with keys: recordType, title, amountMajor, categoryId, categoryHint, walletId, date, debtDirection, personName, note, missingQuestion.")
             appendLine("2) recordType is \"expense\", \"debt\", or null.")
             appendLine("3) amountMajor is a positive number in major units (e.g. 55k -> 55000, 1.5m -> 1500000, \$12.5 -> 12.5) or null.")
-            appendLine("4) categoryId MUST be one exact id from Available Categories. Prefer a matching custom category when specific. Never return \"other\" if a specific category fits (e.g. clothing/apparel/shoes -> shopping, meals/coffee -> food, rides/fuel -> transport). Always put a 1-2 word English topic in categoryHint (e.g. \"clothes\", \"coffee\", \"laundry\").")
-            appendLine("5) Translate/summarize title cleanly with first letter capitalized. debtDirection is \"i_owe\" or \"owed_to_me\" or null.")
+            appendLine("4) categoryId MUST be one exact id from Available Categories. Prefer a matching custom category when specific. Never return \"other\" if a specific category fits (e.g. clothing/apparel/shoes -> shopping, meals/coffee -> food, rides/fuel -> transport). Always put an internal-only 1-2 word English topic in categoryHint (e.g. \"clothes\", \"coffee\", \"laundry\") for category matching.")
+            appendLine("5) NEVER translate title, note, or personName. Preserve the user's exact original language and meaning verbatim (only remove amount/date/wallet tokens and capitalize the first letter). Set note to null unless the user wrote extra detail beyond the title. debtDirection is \"i_owe\" or \"owed_to_me\" or null.")
             appendLine("6) Use YYYY-MM-DD for date or null if unspecified.")
-            appendLine("7) If required info is missing (amount or description/person), put a short English question in missingQuestion, otherwise null.")
+            appendLine("7) If required info is missing (amount or description/person), ask a short follow-up question in the SAME language as the user message in missingQuestion, otherwise null.")
             appendLine("Examples:")
-            appendLine("Input: \"Bought shirt and pants 100k\" -> {\"recordType\":\"expense\",\"title\":\"Clothes\",\"amountMajor\":100000,\"categoryId\":\"shopping\",\"categoryHint\":\"clothes\",\"walletId\":\"cash\",\"date\":null,\"debtDirection\":null,\"personName\":null,\"note\":null,\"missingQuestion\":null}")
+            appendLine("Input: \"Bought shirt and pants 100k\" -> {\"recordType\":\"expense\",\"title\":\"Bought shirt and pants\",\"amountMajor\":100000,\"categoryId\":\"shopping\",\"categoryHint\":\"clothes\",\"walletId\":\"cash\",\"date\":null,\"debtDirection\":null,\"personName\":null,\"note\":null,\"missingQuestion\":null}")
             appendLine("Input: \"Owe Alex 200k\" -> {\"recordType\":\"debt\",\"title\":null,\"amountMajor\":200000,\"categoryId\":null,\"categoryHint\":null,\"walletId\":null,\"date\":null,\"debtDirection\":\"i_owe\",\"personName\":\"Alex\",\"note\":null,\"missingQuestion\":null}")
             append("User message: \"\"\"")
             append(userMessage.replace("\"\"\"", "'"))
@@ -352,7 +352,8 @@ object QuickChatParser {
         aiOutcome: QuickChatParseOutcome?,
         fallbackDraft: QuickChatDraft,
         pendingDraft: QuickChatDraft?,
-        categories: List<ExpenseCategory> = ExpenseCategory.entries
+        categories: List<ExpenseCategory> = ExpenseCategory.entries,
+        originalUserMessage: String = ""
     ): QuickChatParseOutcome {
         val ai = aiOutcome?.draft
         val mergedKind = when {
@@ -375,15 +376,23 @@ object QuickChatParser {
         } else {
             null
         }
+
+        val safeAiTitle = ai?.title?.takeIf {
+            it.isNotBlank() && (!isLikelyTranslatedText(it, originalUserMessage) || fallbackDraft.title.isNullOrBlank())
+        }
         val mergedTitle = when {
             mergedKind == QuickChatRecordKind.DEBT -> {
-                fallbackDraft.title ?: ai?.title ?: pendingDraft?.title
+                fallbackDraft.title ?: safeAiTitle ?: pendingDraft?.title
             }
-            else -> ai?.title ?: fallbackDraft.title ?: pendingDraft?.title
+            else -> safeAiTitle ?: fallbackDraft.title ?: pendingDraft?.title
         }?.let(::capitalizeFirstLetter)
+
+        val safeAiNote = ai?.note?.takeIf {
+            it.isNotBlank() && !isLikelyTranslatedText(it, originalUserMessage)
+        }
         val mergedNote = listOfNotNull(
             pendingDraft?.note?.takeIf { it.isNotBlank() },
-            (ai?.note?.takeIf { it.isNotBlank() } ?: fallbackDraft.note.takeIf { it.isNotBlank() })
+            (safeAiNote ?: fallbackDraft.note.takeIf { it.isNotBlank() })
         ).distinct().joinToString(" · ").let { if (it.isBlank()) "" else capitalizeFirstLetter(it) }
 
         val mergedCategory = if (mergedKind == QuickChatRecordKind.DEBT) {
@@ -392,8 +401,8 @@ object QuickChatParser {
             val inferredSpecific = resolveCategoryId(
                 rawCategory = null,
                 categoryHint = null,
-                title = mergedTitle,
-                note = mergedNote,
+                title = listOfNotNull(ai?.title, mergedTitle).joinToString(" ").ifBlank { null },
+                note = listOfNotNull(ai?.note, mergedNote).joinToString(" ").ifBlank { null },
                 categories = categories
             )?.takeUnless { it == ExpenseCategory.OTHER.id }
 
@@ -803,6 +812,19 @@ object QuickChatParser {
         if (personName != null && candidate.equals(personName, ignoreCase = true)) return null
 
         return capitalizeFirstLetter(candidate)
+    }
+
+    private fun isLikelyTranslatedText(candidate: String, originalMessage: String): Boolean {
+        val cleanOrig = originalMessage.trim()
+        val cleanCand = candidate.trim()
+        if (cleanOrig.isEmpty() || cleanCand.isEmpty()) return false
+        val origHasNonAscii = cleanOrig.any { it.code > 127 && it.isLetter() }
+        val candAllAscii = cleanCand.all { it.code <= 127 }
+        if (!origHasNonAscii || !candAllAscii) return false
+
+        val origTokens = normalizeFolded(cleanOrig).split(Regex("\\s+")).filter { it.length >= 2 }.toSet()
+        val candTokens = normalizeFolded(cleanCand).split(Regex("\\s+")).filter { it.length >= 2 }.toSet()
+        return origTokens.intersect(candTokens).isEmpty()
     }
 
     internal fun capitalizeFirstLetter(text: String): String {
