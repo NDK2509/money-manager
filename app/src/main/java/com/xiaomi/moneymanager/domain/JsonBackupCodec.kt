@@ -32,7 +32,7 @@ data class MoneyBackupPayload(
  */
 object JsonBackupCodec {
 
-    const val CURRENT_SCHEMA_VERSION = 6
+    const val CURRENT_SCHEMA_VERSION = 7
     const val MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MiB
     private const val MAX_NESTING_DEPTH = 64
 
@@ -143,7 +143,8 @@ object JsonBackupCodec {
             sb.append("      \"creditorId\": ").append(d.creditorId?.toString() ?: "null").append(",\n")
             sb.append("      \"creditorName\": ").append(quote(d.creditorName)).append(",\n")
             sb.append("      \"isPaid\": ").append(d.isPaid).append(",\n")
-            sb.append("      \"paidAtMillis\": ").append(d.paidAtMillis?.toString() ?: "null").append("\n")
+            sb.append("      \"paidAtMillis\": ").append(d.paidAtMillis?.toString() ?: "null").append(",\n")
+            sb.append("      \"direction\": ").append(quote(d.direction.id)).append("\n")
             sb.append("    }")
             if (idx < payload.debts.lastIndex) sb.append(',')
             sb.append('\n')
@@ -350,6 +351,7 @@ object JsonBackupCodec {
                 }
                 val isPaid = optionalBoolean(obj, "isPaid", false)
                 val paidAtMillis = optionalLong(obj, "paidAtMillis")
+                val direction = DebtDirection.fromId((obj["direction"] as? String).orEmpty())
                 Debt(
                     id = id,
                     title = title,
@@ -360,7 +362,8 @@ object JsonBackupCodec {
                     creditorId = creditorId,
                     creditorName = (obj["creditorName"] as? String).orEmpty(),
                     isPaid = isPaid,
-                    paidAtMillis = if (isPaid) (paidAtMillis ?: optionalLong(obj, "createdAtMillis") ?: System.currentTimeMillis()) else null
+                    paidAtMillis = if (isPaid) (paidAtMillis ?: optionalLong(obj, "createdAtMillis") ?: System.currentTimeMillis()) else null,
+                    direction = direction
                 )
             }
 

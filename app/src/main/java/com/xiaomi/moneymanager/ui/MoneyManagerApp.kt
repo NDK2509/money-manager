@@ -185,6 +185,15 @@ fun MoneyManagerApp(
         }
     }
 
+    val deleteDebtWithFeedback: (Debt) -> Unit = { debt ->
+        haptics.click()
+        viewModel.deleteDebt(debt)
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar("Deleted \"${debt.title}\"")
+        }
+    }
+
     BackHandler(enabled = state.isDebtBookVisible && !state.isDebtEditorVisible) {
         viewModel.closeDebtBook()
     }
@@ -543,14 +552,15 @@ fun MoneyManagerApp(
                         haptics.click()
                         viewModel.deleteCreditor(creditorId)
                     },
-                    onAddDebt = { creditorId ->
+                    onAddDebt = { creditorId, direction ->
                         haptics.click()
-                        viewModel.openAddDebt(initialCreditorId = creditorId)
+                        viewModel.openAddDebt(initialCreditorId = creditorId, initialDirection = direction)
                     },
                     onEditDebt = { debt ->
                         haptics.tick()
                         viewModel.openEditDebt(debt)
                     },
+                    onDeleteDebt = deleteDebtWithFeedback,
                     onMarkDebtDone = markDebtDoneWithFeedback
                 )
             }
@@ -641,6 +651,7 @@ fun MoneyManagerApp(
             editingDebt = state.editingDebt,
             initialDate = state.debtEditorInitialDate,
             initialCreditorId = state.debtEditorInitialCreditorId,
+            initialDirection = state.debtEditorInitialDirection,
             currency = state.currency,
             creditors = state.creditors,
             onQuickCreateCreditor = { name, onCreated ->
@@ -655,11 +666,12 @@ fun MoneyManagerApp(
                 )
             },
             onDismiss = viewModel::closeDebtEditor,
-            onSave = { title, amountCents, date, note, creditorId ->
+            onSave = { title, amountCents, date, note, creditorId, direction ->
                 haptics.heavyClick()
-                viewModel.saveDebt(title, amountCents, date, note, creditorId)
+                viewModel.saveDebt(title, amountCents, date, note, creditorId, direction)
             },
-            onMarkDone = markDebtDoneWithFeedback
+            onMarkDone = markDebtDoneWithFeedback,
+            onDelete = deleteDebtWithFeedback
         )
     }
 }

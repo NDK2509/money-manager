@@ -20,6 +20,7 @@ import com.xiaomi.moneymanager.domain.ChartBarPoint
 import com.xiaomi.moneymanager.domain.ChartRangePreset
 import com.xiaomi.moneymanager.domain.Creditor
 import com.xiaomi.moneymanager.domain.Debt
+import com.xiaomi.moneymanager.domain.DebtDirection
 import com.xiaomi.moneymanager.domain.DebtLedgerEngine
 import com.xiaomi.moneymanager.domain.DebtLedgerSummary
 import com.xiaomi.moneymanager.domain.DurationComparisonResult
@@ -119,6 +120,8 @@ data class MoneyManagerUiState(
     val selectedDateScheduledRules: List<RecurringRule> = emptyList(),
     val calendarDailyDebtTotals: Map<LocalDate, Long> = emptyMap(),
     val calendarMonthDebtTotalCents: Long = 0L,
+    val calendarDailyOwedToMeTotals: Map<LocalDate, Long> = emptyMap(),
+    val calendarMonthOwedToMeTotalCents: Long = 0L,
     val selectedDateDebts: List<Debt> = emptyList(),
 
     // Charts tab
@@ -153,6 +156,7 @@ data class MoneyManagerUiState(
     val editingDebt: Debt? = null,
     val debtEditorInitialDate: LocalDate = LocalDate.now(),
     val debtEditorInitialCreditorId: Long? = null,
+    val debtEditorInitialDirection: DebtDirection = DebtDirection.I_OWE,
     val pendingRestorePayload: MoneyBackupPayload? = null
 )
 
@@ -189,6 +193,7 @@ private data class FilterState(
     val editingDebt: Debt? = null,
     val debtEditorInitialDate: LocalDate = LocalDate.now(),
     val debtEditorInitialCreditorId: Long? = null,
+    val debtEditorInitialDirection: DebtDirection = DebtDirection.I_OWE,
     val pendingRestorePayload: MoneyBackupPayload? = null
 )
 
@@ -314,10 +319,16 @@ class MoneyManagerViewModel(
         )
         val selectedDateScheduledRules = calendarScheduledDates[filters.selectedCalendarDate].orEmpty()
         val monthDebts = activeDebts.filter { YearMonth.from(it.date) == filters.calendarMonth }
-        val calendarDailyDebtTotals = monthDebts
+        val monthIOweDebts = monthDebts.filter { it.direction == DebtDirection.I_OWE }
+        val monthOwedToMeDebts = monthDebts.filter { it.direction == DebtDirection.OWED_TO_ME }
+        val calendarDailyDebtTotals = monthIOweDebts
             .groupBy { it.date }
             .mapValues { (_, list) -> list.sumOf { it.amountCents } }
-        val calendarMonthDebtTotal = monthDebts.sumOf { it.amountCents }
+        val calendarMonthDebtTotal = monthIOweDebts.sumOf { it.amountCents }
+        val calendarDailyOwedToMeTotals = monthOwedToMeDebts
+            .groupBy { it.date }
+            .mapValues { (_, list) -> list.sumOf { it.amountCents } }
+        val calendarMonthOwedToMeTotal = monthOwedToMeDebts.sumOf { it.amountCents }
         val selectedDateDebts = activeDebts.filter { it.date == filters.selectedCalendarDate }
 
         // Charts calculations
@@ -392,6 +403,8 @@ class MoneyManagerViewModel(
             selectedDateScheduledRules = selectedDateScheduledRules,
             calendarDailyDebtTotals = calendarDailyDebtTotals,
             calendarMonthDebtTotalCents = calendarMonthDebtTotal,
+            calendarDailyOwedToMeTotals = calendarDailyOwedToMeTotals,
+            calendarMonthOwedToMeTotalCents = calendarMonthOwedToMeTotal,
             selectedDateDebts = selectedDateDebts,
             chartPreset = filters.chartPreset,
             chartDuration = filters.chartDuration,
@@ -416,6 +429,7 @@ class MoneyManagerViewModel(
             editingDebt = filters.editingDebt,
             debtEditorInitialDate = filters.debtEditorInitialDate,
             debtEditorInitialCreditorId = filters.debtEditorInitialCreditorId,
+            debtEditorInitialDirection = filters.debtEditorInitialDirection,
             pendingRestorePayload = filters.pendingRestorePayload
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -788,7 +802,11 @@ class MoneyManagerViewModel(
         }
     }
 
-    fun openAddDebt(initialDate: LocalDate? = null, initialCreditorId: Long? = null) {
+    fun openAddDebt(
+        initialDate: LocalDate? = null,
+        initialCreditorId: Long? = null,
+        initialDirection: DebtDirection = DebtDirection.I_OWE
+    ) {
         val state = filterState.value
         val resolvedDate = initialDate ?: when (state.activeTab) {
             MainTab.CALENDAR -> state.selectedCalendarDate
@@ -799,7 +817,8 @@ class MoneyManagerViewModel(
                 isDebtEditorVisible = true,
                 editingDebt = null,
                 debtEditorInitialDate = resolvedDate,
-                debtEditorInitialCreditorId = initialCreditorId
+                debtEditorInitialCreditorId = initialCreditorId,
+                debtEditorInitialDirection = initialDirection
             )
         }
     }
@@ -812,7 +831,8 @@ class MoneyManagerViewModel(
                 isDebtEditorVisible = true,
                 editingDebt = debt,
                 debtEditorInitialDate = debt.date,
-                debtEditorInitialCreditorId = debt.creditorId
+                debtEditorInitialCreditorId = debt.creditorId,
+                debtEditorInitialDirection = debt.direction
             )
         }
     }
@@ -822,7 +842,8 @@ class MoneyManagerViewModel(
             it.copy(
                 isDebtEditorVisible = false,
                 editingDebt = null,
-                debtEditorInitialCreditorId = null
+                debtEditorInitialCreditorId = null,
+                debtEditorInitialDirection = DebtDirection.I_OWE
             )
         }
     }
@@ -832,7 +853,8 @@ class MoneyManagerViewModel(
         amountCents: Long,
         date: LocalDate,
         note: String,
-        creditorId: Long?
+        creditorId: Long?,
+        direction: DebtDirection
     ) {
         val existing = filterState.value.editingDebt
         if (existing?.isPaid == true) {
@@ -843,7 +865,12 @@ class MoneyManagerViewModel(
             uiState.value.creditors.firstOrNull { it.id == id }?.name
         }.orEmpty()
         val resolvedTitle = title.trim().ifEmpty {
-            if (creditorName.isNotEmpty()) "Debt - $creditorName" else "Debt"
+            when {
+                creditorName.isNotEmpty() && direction == DebtDirection.OWED_TO_ME -> "$creditorName owes me"
+                creditorName.isNotEmpty() -> "Debt - $creditorName"
+                direction == DebtDirection.OWED_TO_ME -> "Owed to Me"
+                else -> "Debt"
+            }
         }
         val debt = Debt(
             id = existing?.id ?: 0L,
@@ -855,7 +882,8 @@ class MoneyManagerViewModel(
             creditorId = creditorId,
             creditorName = creditorName,
             isPaid = false,
-            paidAtMillis = null
+            paidAtMillis = null,
+            direction = direction
         )
         viewModelScope.launch {
             financeRepository.saveDebt(debt)

@@ -6,6 +6,7 @@ import com.xiaomi.moneymanager.domain.BackupPreferences
 import com.xiaomi.moneymanager.domain.CategoryBudget
 import com.xiaomi.moneymanager.domain.Creditor
 import com.xiaomi.moneymanager.domain.Debt
+import com.xiaomi.moneymanager.domain.DebtDirection
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.domain.ExpenseTemplate
 import com.xiaomi.moneymanager.domain.JsonBackupCodec
@@ -98,11 +99,12 @@ class JsonBackupCodecTest {
                     creditorId = 5L,
                     creditorName = "Minh",
                     isPaid = false,
-                    paidAtMillis = null
+                    paidAtMillis = null,
+                    direction = DebtDirection.I_OWE
                 ),
                 Debt(
                     id = 10L,
-                    title = "Settled Coffee",
+                    title = "Settled Loan to Minh",
                     amountCents = 50_000_00L,
                     date = LocalDate.of(2026, 11, 25),
                     note = "Paid",
@@ -110,7 +112,8 @@ class JsonBackupCodecTest {
                     creditorId = 5L,
                     creditorName = "Minh",
                     isPaid = true,
-                    paidAtMillis = 1732800000900L
+                    paidAtMillis = 1732800000900L,
+                    direction = DebtDirection.OWED_TO_ME
                 )
             ),
             creditors = listOf(

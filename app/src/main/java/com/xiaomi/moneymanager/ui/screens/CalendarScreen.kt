@@ -49,6 +49,7 @@ import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.MoneyFormatter
 import com.xiaomi.moneymanager.domain.DaySpendingSummary
 import com.xiaomi.moneymanager.domain.Debt
+import com.xiaomi.moneymanager.domain.DebtDirection
 import com.xiaomi.moneymanager.domain.DebtLedgerEngine
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.ui.MoneyManagerUiState
@@ -166,12 +167,18 @@ fun CalendarScreen(
         }
 
         // Active Debts Banner
-        if (state.totalDebtCents > 0L) {
+        val summary = state.debtLedgerSummary
+        if (summary.totalIOweCents > 0L || summary.totalOwedToMeCents > 0L) {
             item {
+                val bannerColor = if (summary.totalIOweCents > 0L) {
+                    MoneyColors.CoralDanger
+                } else {
+                    MoneyColors.EmeraldSaving
+                }
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MoneyColors.CoralDanger.copy(alpha = 0.11f),
-                    border = BorderStroke(1.dp, MoneyColors.CoralDanger.copy(alpha = 0.35f)),
+                    color = bannerColor.copy(alpha = 0.11f),
+                    border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
@@ -183,13 +190,21 @@ fun CalendarScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "Unpaid Debts (${state.debtLedgerSummary.activeDebtCount}) • Open Debt Book ›",
+                            text = "Debt Book (${summary.activeDebtCount} active) • Open ›",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MoneyColors.CoralDanger
+                            color = bannerColor
                         )
+                        val parts = buildList {
+                            if (summary.totalIOweCents > 0L) {
+                                add("I Owe: -${MoneyFormatter.formatCompact(summary.totalIOweCents, state.currency)}")
+                            }
+                            if (summary.totalOwedToMeCents > 0L) {
+                                add("Owed to Me: +${MoneyFormatter.formatCompact(summary.totalOwedToMeCents, state.currency)}")
+                            }
+                        }.joinToString(" • ")
                         Text(
-                            text = "Month: -${MoneyFormatter.formatCompact(state.calendarMonthDebtTotalCents, state.currency)} • All: -${MoneyFormatter.format(state.totalDebtCents, state.currency)}",
+                            text = parts,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -242,10 +257,12 @@ fun CalendarScreen(
                                 } else {
                                     val hasScheduledBill = !state.calendarScheduledDates[date].isNullOrEmpty()
                                     val debtTotalCents = state.calendarDailyDebtTotals[date] ?: 0L
+                                    val owedToMeTotalCents = state.calendarDailyOwedToMeTotals[date] ?: 0L
                                     CalendarDayCell(
                                         date = date,
                                         summary = stats.dailySummaries[date],
                                         debtTotalCents = debtTotalCents,
+                                        owedToMeTotalCents = owedToMeTotalCents,
                                         isSelected = date == state.selectedCalendarDate,
                                         isToday = date == today,
                                         hasScheduledBill = hasScheduledBill,
@@ -281,6 +298,7 @@ fun CalendarScreen(
                     )
                     val dayTotal = selectedDaySummary?.totalCents ?: 0L
                     val dayDebtTotal = state.calendarDailyDebtTotals[state.selectedCalendarDate] ?: 0L
+                    val dayOwedToMeTotal = state.calendarDailyOwedToMeTotals[state.selectedCalendarDate] ?: 0L
                     Text(
                         text = if (dayTotal > 0L) {
                             "Spent: ${MoneyFormatter.format(dayTotal, state.currency)} (${state.selectedDateExpenses.size} items)"
@@ -292,10 +310,18 @@ fun CalendarScreen(
                     )
                     if (dayDebtTotal > 0L) {
                         Text(
-                            text = "Debt: -${MoneyFormatter.format(dayDebtTotal, state.currency)} (${state.selectedDateDebts.size} unpaid)",
+                            text = "I Owe: -${MoneyFormatter.format(dayDebtTotal, state.currency)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MoneyColors.CoralDanger
+                        )
+                    }
+                    if (dayOwedToMeTotal > 0L) {
+                        Text(
+                            text = "Owed to Me: +${MoneyFormatter.format(dayOwedToMeTotal, state.currency)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MoneyColors.EmeraldSaving
                         )
                     }
                 }
@@ -355,11 +381,12 @@ fun CalendarScreen(
                                     }
                                 }
                                 Spacer(Modifier.width(8.dp))
+                                val isOwedToMe = debt.direction == DebtDirection.OWED_TO_ME
                                 Text(
-                                    text = "-${MoneyFormatter.format(debt.amountCents, state.currency)}",
+                                    text = "${if (isOwedToMe) "+" else "-"}${MoneyFormatter.format(debt.amountCents, state.currency)}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MoneyColors.CoralDanger
+                                    color = if (isOwedToMe) MoneyColors.EmeraldSaving else MoneyColors.CoralDanger
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Row(
@@ -553,6 +580,7 @@ private fun CalendarDayCell(
     date: LocalDate,
     summary: DaySpendingSummary?,
     debtTotalCents: Long,
+    owedToMeTotalCents: Long,
     isSelected: Boolean,
     isToday: Boolean,
     hasScheduledBill: Boolean,
@@ -563,11 +591,13 @@ private fun CalendarDayCell(
     val primary = MaterialTheme.colorScheme.primary
     val hasSpend = (summary?.totalCents ?: 0L) > 0L
     val hasDebt = debtTotalCents > 0L
+    val hasOwedToMe = owedToMeTotalCents > 0L
     val intensity = summary?.intensity ?: 0f
 
     val bgColor = when {
         hasSpend -> primary.copy(alpha = 0.08f + intensity * 0.24f)
         hasDebt -> MoneyColors.CoralDanger.copy(alpha = 0.09f)
+        hasOwedToMe -> MoneyColors.EmeraldSaving.copy(alpha = 0.09f)
         isSelected -> MaterialTheme.colorScheme.surfaceVariant
         else -> Color.Transparent
     }
@@ -582,6 +612,7 @@ private fun CalendarDayCell(
         border = when {
             isSelected -> BorderStroke(1.6.dp, primary)
             hasDebt -> BorderStroke(1.dp, MoneyColors.CoralDanger.copy(alpha = 0.45f))
+            hasOwedToMe -> BorderStroke(1.dp, MoneyColors.EmeraldSaving.copy(alpha = 0.45f))
             isToday -> BorderStroke(1.dp, primary.copy(alpha = 0.45f))
             else -> null
         }
@@ -646,7 +677,19 @@ private fun CalendarDayCell(
                         textAlign = TextAlign.Center
                     )
                 }
-                if ((summary == null || summary.totalCents <= 0L) && !hasDebt) {
+                if (hasOwedToMe) {
+                    Text(
+                        text = "+${MoneyFormatter.formatCompact(owedToMeTotalCents, currency)}",
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MoneyColors.EmeraldSaving,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if ((summary == null || summary.totalCents <= 0L) && !hasDebt && !hasOwedToMe) {
                     Text(
                         text = "·",
                         fontSize = 10.sp,

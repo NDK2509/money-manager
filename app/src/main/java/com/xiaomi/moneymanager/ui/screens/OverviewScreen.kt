@@ -403,20 +403,25 @@ fun OverviewScreen(
 
         // Debt Book Strip
         item {
-            val hasActiveDebt = state.totalDebtCents > 0L
             val summary = state.debtLedgerSummary
+            val hasAnyActive = summary.totalIOweCents > 0L || summary.totalOwedToMeCents > 0L
+            val accentTint = when {
+                summary.totalIOweCents > 0L -> MoneyColors.CoralDanger
+                summary.totalOwedToMeCents > 0L -> MoneyColors.EmeraldSaving
+                else -> MaterialTheme.colorScheme.onSurface
+            }
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (hasActiveDebt) {
-                    MoneyColors.CoralDanger.copy(alpha = 0.11f)
+                color = if (hasAnyActive) {
+                    accentTint.copy(alpha = 0.10f)
                 } else {
                     MaterialTheme.colorScheme.surface
                 },
-                tonalElevation = if (hasActiveDebt) 0.dp else 1.dp,
+                tonalElevation = if (hasAnyActive) 0.dp else 1.dp,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (hasActiveDebt) {
-                        MoneyColors.CoralDanger.copy(alpha = 0.35f)
+                    color = if (hasAnyActive) {
+                        accentTint.copy(alpha = 0.35f)
                     } else {
                         MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
                     }
@@ -435,30 +440,42 @@ fun OverviewScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (hasActiveDebt) {
-                                "Debt Book • ${summary.activeDebtCount} unpaid"
+                            text = if (hasAnyActive) {
+                                "Debt Book • ${summary.activeDebtCount} active"
                             } else {
                                 "Debt Book"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (hasActiveDebt) MoneyColors.CoralDanger else MaterialTheme.colorScheme.onSurface
+                            color = accentTint
                         )
                         Text(
-                            text = "${state.creditors.size} creditors • ${summary.paidDebtCount} settled in history",
+                            text = "${state.creditors.size} people • ${summary.paidDebtCount} settled in history",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (hasActiveDebt) {
-                        Text(
-                            text = "-${MoneyFormatter.format(state.totalDebtCents, state.currency)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MoneyColors.CoralDanger
-                        )
+                    if (hasAnyActive) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            if (summary.totalIOweCents > 0L) {
+                                Text(
+                                    text = "-${MoneyFormatter.formatCompact(summary.totalIOweCents, state.currency)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MoneyColors.CoralDanger
+                                )
+                            }
+                            if (summary.totalOwedToMeCents > 0L) {
+                                Text(
+                                    text = "+${MoneyFormatter.formatCompact(summary.totalOwedToMeCents, state.currency)}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MoneyColors.EmeraldSaving
+                                )
+                            }
+                        }
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

@@ -8,6 +8,7 @@ import com.xiaomi.moneymanager.domain.BackupPreferences
 import com.xiaomi.moneymanager.domain.CategoryBudget
 import com.xiaomi.moneymanager.domain.Creditor
 import com.xiaomi.moneymanager.domain.Debt
+import com.xiaomi.moneymanager.domain.DebtDirection
 import com.xiaomi.moneymanager.domain.ExpenseTemplate
 import com.xiaomi.moneymanager.domain.MoneyBackupPayload
 import com.xiaomi.moneymanager.domain.RecurringEngine
@@ -500,7 +501,8 @@ class FinanceRepository(
         creditorId = creditorId,
         creditorName = creditorName,
         isPaid = isPaid,
-        paidAtMillis = paidAtMillis
+        paidAtMillis = paidAtMillis,
+        direction = DebtDirection.fromId(direction)
     )
 
     private fun Debt.toEntity(): DebtEntity = DebtEntity(
@@ -513,7 +515,8 @@ class FinanceRepository(
         creditorId = creditorId,
         creditorName = creditorName,
         isPaid = isPaid,
-        paidAtMillis = paidAtMillis
+        paidAtMillis = paidAtMillis,
+        direction = direction.id
     )
 
     private fun CreditorEntity.toDomain(): Creditor = Creditor(

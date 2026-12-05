@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DebtEntity::class,
         CreditorEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class MoneyDatabase : RoomDatabase() {
@@ -149,6 +149,13 @@ abstract class MoneyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE debts ADD COLUMN direction TEXT NOT NULL DEFAULT 'i_owe'")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_debts_direction ON debts (direction)")
+            }
+        }
+
         fun getInstance(context: Context): MoneyDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -156,7 +163,7 @@ abstract class MoneyDatabase : RoomDatabase() {
                     MoneyDatabase::class.java,
                     "money_manager.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

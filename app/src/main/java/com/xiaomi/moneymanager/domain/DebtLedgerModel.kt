@@ -11,20 +11,35 @@ data class Creditor(
 
 data class CreditorSummary(
     val creditor: Creditor,
-    val activeDebts: List<Debt>,
+    val iOweActiveDebts: List<Debt>,
+    val owedToMeActiveDebts: List<Debt>,
     val paidDebts: List<Debt>,
-    val activeTotalCents: Long,
+    val iOweActiveTotalCents: Long,
+    val owedToMeActiveTotalCents: Long,
+    val netBalanceCents: Long,
     val paidTotalCents: Long
-)
+) {
+    val activeDebts: List<Debt> get() = iOweActiveDebts
+    val activeTotalCents: Long get() = iOweActiveTotalCents
+}
 
 data class DebtLedgerSummary(
-    val totalActiveDebtCents: Long = 0L,
-    val totalPaidDebtCents: Long = 0L,
+    val totalIOweCents: Long = 0L,
+    val totalOwedToMeCents: Long = 0L,
+    val netBalanceCents: Long = 0L,
+    val iOweActiveCount: Int = 0,
+    val owedToMeActiveCount: Int = 0,
     val activeDebtCount: Int = 0,
+    val totalActiveDebtCents: Long = 0L,
+    val totalPaidIOweCents: Long = 0L,
+    val totalPaidOwedToMeCents: Long = 0L,
+    val totalPaidDebtCents: Long = 0L,
     val paidDebtCount: Int = 0,
     val creditorSummaries: List<CreditorSummary> = emptyList(),
-    val unassignedActiveDebts: List<Debt> = emptyList(),
-    val unassignedActiveTotalCents: Long = 0L,
+    val unassignedIOweDebts: List<Debt> = emptyList(),
+    val unassignedOwedToMeDebts: List<Debt> = emptyList(),
+    val unassignedIOweTotalCents: Long = 0L,
+    val unassignedOwedToMeTotalCents: Long = 0L,
     val paidHistory: List<Debt> = emptyList()
 )
 
@@ -36,29 +51,44 @@ object DebtLedgerEngine {
     ): DebtLedgerSummary {
         val activeDebts = debts.filter { !it.isPaid }
         val paidDebts = debts.filter { it.isPaid }
+        val activeIOwe = activeDebts.filter { it.direction == DebtDirection.I_OWE }
+        val activeOwedToMe = activeDebts.filter { it.direction == DebtDirection.OWED_TO_ME }
+
         val knownCreditorIds = creditors.map { it.id }.toSet()
+        val iOweByPerson = activeIOwe.groupBy { it.creditorId }
+        val owedToMeByPerson = activeOwedToMe.groupBy { it.creditorId }
+        val paidByPerson = paidDebts.groupBy { it.creditorId }
 
-        val activeByCreditor = activeDebts.groupBy { it.creditorId }
-        val paidByCreditor = paidDebts.groupBy { it.creditorId }
-
-        val summaries = creditors.map { creditor ->
-            val creditorActive = activeByCreditor[creditor.id].orEmpty()
+        val summaries = creditors.map { person ->
+            val personIOwe = iOweByPerson[person.id].orEmpty()
                 .sortedWith(compareByDescending<Debt> { it.date }.thenByDescending { it.createdAtMillis })
-            val creditorPaid = paidByCreditor[creditor.id].orEmpty()
+            val personOwedToMe = owedToMeByPerson[person.id].orEmpty()
+                .sortedWith(compareByDescending<Debt> { it.date }.thenByDescending { it.createdAtMillis })
+            val personPaid = paidByPerson[person.id].orEmpty()
                 .sortedWith(compareByDescending<Debt> { it.paidAtMillis ?: it.createdAtMillis }.thenByDescending { it.id })
+
+            val iOweSum = personIOwe.sumOf { it.amountCents }
+            val owedToMeSum = personOwedToMe.sumOf { it.amountCents }
+
             CreditorSummary(
-                creditor = creditor,
-                activeDebts = creditorActive,
-                paidDebts = creditorPaid,
-                activeTotalCents = creditorActive.sumOf { it.amountCents },
-                paidTotalCents = creditorPaid.sumOf { it.amountCents }
+                creditor = person,
+                iOweActiveDebts = personIOwe,
+                owedToMeActiveDebts = personOwedToMe,
+                paidDebts = personPaid,
+                iOweActiveTotalCents = iOweSum,
+                owedToMeActiveTotalCents = owedToMeSum,
+                netBalanceCents = owedToMeSum - iOweSum,
+                paidTotalCents = personPaid.sumOf { it.amountCents }
             )
         }.sortedWith(
-            compareByDescending<CreditorSummary> { it.activeTotalCents }
+            compareByDescending<CreditorSummary> { it.iOweActiveTotalCents + it.owedToMeActiveTotalCents }
                 .thenBy { it.creditor.name.lowercase() }
         )
 
-        val unassignedActive = activeDebts
+        val unassignedIOwe = activeIOwe
+            .filter { it.creditorId == null || it.creditorId !in knownCreditorIds }
+            .sortedWith(compareByDescending<Debt> { it.date }.thenByDescending { it.createdAtMillis })
+        val unassignedOwedToMe = activeOwedToMe
             .filter { it.creditorId == null || it.creditorId !in knownCreditorIds }
             .sortedWith(compareByDescending<Debt> { it.date }.thenByDescending { it.createdAtMillis })
 
@@ -68,14 +98,28 @@ object DebtLedgerEngine {
                 .thenByDescending { it.id }
         )
 
+        val totalIOwe = activeIOwe.sumOf { it.amountCents }
+        val totalOwedToMe = activeOwedToMe.sumOf { it.amountCents }
+        val totalPaidIOwe = paidDebts.filter { it.direction == DebtDirection.I_OWE }.sumOf { it.amountCents }
+        val totalPaidOwedToMe = paidDebts.filter { it.direction == DebtDirection.OWED_TO_ME }.sumOf { it.amountCents }
+
         return DebtLedgerSummary(
-            totalActiveDebtCents = activeDebts.sumOf { it.amountCents },
-            totalPaidDebtCents = paidDebts.sumOf { it.amountCents },
+            totalIOweCents = totalIOwe,
+            totalOwedToMeCents = totalOwedToMe,
+            netBalanceCents = totalOwedToMe - totalIOwe,
+            iOweActiveCount = activeIOwe.size,
+            owedToMeActiveCount = activeOwedToMe.size,
             activeDebtCount = activeDebts.size,
+            totalActiveDebtCents = totalIOwe,
+            totalPaidIOweCents = totalPaidIOwe,
+            totalPaidOwedToMeCents = totalPaidOwedToMe,
+            totalPaidDebtCents = totalPaidIOwe + totalPaidOwedToMe,
             paidDebtCount = paidDebts.size,
             creditorSummaries = summaries,
-            unassignedActiveDebts = unassignedActive,
-            unassignedActiveTotalCents = unassignedActive.sumOf { it.amountCents },
+            unassignedIOweDebts = unassignedIOwe,
+            unassignedOwedToMeDebts = unassignedOwedToMe,
+            unassignedIOweTotalCents = unassignedIOwe.sumOf { it.amountCents },
+            unassignedOwedToMeTotalCents = unassignedOwedToMe.sumOf { it.amountCents },
             paidHistory = sortedPaidHistory
         )
     }

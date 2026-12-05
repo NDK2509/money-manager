@@ -9,7 +9,8 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["dateEpochDay"]),
         Index(value = ["creditorId"]),
-        Index(value = ["isPaid"])
+        Index(value = ["isPaid"]),
+        Index(value = ["direction"])
     ]
 )
 data class DebtEntity(
@@ -23,5 +24,6 @@ data class DebtEntity(
     val creditorId: Long? = null,
     val creditorName: String = "",
     val isPaid: Boolean = false,
-    val paidAtMillis: Long? = null
+    val paidAtMillis: Long? = null,
+    val direction: String = "i_owe"
 )

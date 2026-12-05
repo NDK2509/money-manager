@@ -331,7 +331,7 @@ fun SettingsScreen(
                         icon = Icons.AutoMirrored.Rounded.MenuBook,
                         tint = MoneyColors.CoralDanger,
                         title = "Debt Book",
-                        subtitle = "$creditorCount creditors • $debtCount unpaid • $paidDebtCount history",
+                        subtitle = "$creditorCount people • $debtCount unpaid • $paidDebtCount history",
                         onClick = onOpenDebtBook
                     )
                     HorizontalDivider(

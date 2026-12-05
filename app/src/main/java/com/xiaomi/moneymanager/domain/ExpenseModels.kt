@@ -270,6 +270,16 @@ data class ExpenseTemplate(
 
 // --- Day-by-Day Debt Tracking ---
 
+enum class DebtDirection(val id: String, val displayName: String) {
+    I_OWE("i_owe", "I Owe"),
+    OWED_TO_ME("owed_to_me", "Owed to Me");
+
+    companion object {
+        fun fromId(id: String): DebtDirection =
+            entries.firstOrNull { it.id.equals(id.trim(), ignoreCase = true) } ?: I_OWE
+    }
+}
+
 data class Debt(
     val id: Long = 0L,
     val title: String,
@@ -280,5 +290,6 @@ data class Debt(
     val creditorId: Long? = null,
     val creditorName: String = "",
     val isPaid: Boolean = false,
-    val paidAtMillis: Long? = null
+    val paidAtMillis: Long? = null,
+    val direction: DebtDirection = DebtDirection.I_OWE
 )
