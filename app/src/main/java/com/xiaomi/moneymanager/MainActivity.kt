@@ -22,7 +22,8 @@ class MainActivity : ComponentActivity() {
                     factory = MoneyManagerViewModel.Factory(
                         expenseRepository = app.expenseRepository,
                         financeRepository = app.financeRepository,
-                        preferencesRepository = app.userPreferencesRepository
+                        preferencesRepository = app.userPreferencesRepository,
+                        aiQuickChatService = app.aiQuickChatService
                     )
                 )
                 MoneyManagerApp(

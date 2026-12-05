@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.MoneyOff
 import androidx.compose.material.icons.rounded.PieChart
@@ -253,6 +254,7 @@ fun ModernGradientFab(
 fun QuickAddSpeedDialFab(
     expanded: Boolean,
     onToggle: () -> Unit,
+    onAiChat: () -> Unit,
     onAddDebt: () -> Unit,
     onAddExpense: () -> Unit,
     modifier: Modifier = Modifier
@@ -275,6 +277,12 @@ fun QuickAddSpeedDialFab(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                QuickAddOptionPill(
+                    label = "AI Chat",
+                    icon = Icons.Rounded.AutoAwesome,
+                    accentColor = MoneyColors.PeriodBViolet,
+                    onClick = onAiChat
+                )
                 QuickAddOptionPill(
                     label = "+ Debt",
                     icon = Icons.Rounded.MoneyOff,

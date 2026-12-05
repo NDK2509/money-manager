@@ -80,6 +80,9 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // On-device Gemini Nano via Android AICore (ML Kit GenAI Prompt)
+    implementation("com.google.mlkit:genai-prompt:1.0.0-alpha1")
+
     // Unit testing
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

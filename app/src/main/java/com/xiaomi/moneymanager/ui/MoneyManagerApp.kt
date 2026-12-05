@@ -49,6 +49,7 @@ import com.xiaomi.moneymanager.ui.components.ExpenseEditorSheet
 import com.xiaomi.moneymanager.ui.components.FloatingBottomNavBar
 import com.xiaomi.moneymanager.ui.components.ModernGradientFab
 import com.xiaomi.moneymanager.ui.components.QuickAddSpeedDialFab
+import com.xiaomi.moneymanager.ui.components.QuickChatSheet
 import com.xiaomi.moneymanager.ui.components.RecurringManagerSheet
 import com.xiaomi.moneymanager.ui.screens.CalendarScreen
 import com.xiaomi.moneymanager.ui.screens.ChartsScreen
@@ -254,6 +255,10 @@ fun MoneyManagerApp(
                         onOpenDebtBook = {
                             haptics.tick()
                             viewModel.openDebtBook()
+                        },
+                        onOpenQuickChat = {
+                            haptics.click()
+                            viewModel.openQuickChat()
                         },
                         onLogTemplate = { template ->
                             haptics.heavyClick()
@@ -498,6 +503,11 @@ fun MoneyManagerApp(
                             haptics.click()
                             isQuickAddMenuExpanded = !isQuickAddMenuExpanded
                         },
+                        onAiChat = {
+                            isQuickAddMenuExpanded = false
+                            haptics.click()
+                            viewModel.openQuickChat()
+                        },
                         onAddDebt = {
                             isQuickAddMenuExpanded = false
                             haptics.click()
@@ -565,6 +575,42 @@ fun MoneyManagerApp(
                 )
             }
         }
+    }
+
+    if (state.isQuickChatVisible) {
+        QuickChatSheet(
+            currency = state.currency,
+            messages = state.quickChatMessages,
+            pendingDraft = state.pendingQuickChatDraft,
+            aiCoreAvailability = state.aiCoreAvailability,
+            aiCoreDownloadBytes = state.aiCoreDownloadBytes,
+            isProcessing = state.isQuickChatProcessing,
+            onDismiss = viewModel::closeQuickChat,
+            onSendMessage = { msg ->
+                haptics.tick()
+                viewModel.sendQuickChatMessage(msg)
+            },
+            onClearChat = {
+                haptics.tick()
+                viewModel.clearQuickChat()
+            },
+            onDownloadAiCore = {
+                haptics.click()
+                viewModel.downloadAiCoreModel()
+            },
+            onEditExpense = { expense ->
+                haptics.tick()
+                viewModel.openEditExpense(expense)
+            },
+            onEditDebt = { debt ->
+                haptics.tick()
+                viewModel.openEditDebt(debt)
+            },
+            onUndoRecord = { messageId ->
+                haptics.click()
+                viewModel.undoQuickChatRecord(messageId)
+            }
+        )
     }
 
     if (state.isEditorVisible) {

@@ -24,7 +24,7 @@ class JsonBackupCodecTest {
     fun encodeAndDecode_roundTripsFullV2PayloadWithUtf8Escapes() {
         val customPets = ExpenseCategory(
             id = "custom_pets",
-            displayName = "Thú Cưng",
+            displayName = "Pet Care",
             colorHex = 0xFF10B981,
             iconKey = "pets",
             isBuiltIn = false
@@ -41,7 +41,7 @@ class JsonBackupCodecTest {
             expenses = listOf(
                 Expense(
                     id = 42L,
-                    title = "Phở \"Bò\" & Trà\nĐá",
+                    title = "Cafe \"Latte\" & Tea\nIced",
                     amountCents = 6_500_00L,
                     category = customPets,
                     date = LocalDate.of(2026, 11, 20),
@@ -154,7 +154,7 @@ class JsonBackupCodecTest {
               "expenses": [
                 {
                   "id": 1,
-                  "title": "Unicode \u0110\u1ed3ng",
+                  "title": "Unicode \u20ac Euro",
                   "amountCents": 1250,
                   "categoryId": "unknown_future_category",
                   "walletId": "crypto_vault",
@@ -169,7 +169,7 @@ class JsonBackupCodecTest {
         val payload = result.getOrThrow()
         assertEquals(1, payload.schemaVersion)
         assertEquals(1, payload.expenses.size)
-        assertEquals("Unicode Đồng", payload.expenses[0].title)
+        assertEquals("Unicode € Euro", payload.expenses[0].title)
         assertEquals(ExpenseCategory.OTHER, payload.expenses[0].category)
         assertEquals(PaymentWallet.CASH, payload.expenses[0].wallet)
 

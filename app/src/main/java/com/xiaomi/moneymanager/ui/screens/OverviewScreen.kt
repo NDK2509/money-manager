@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -92,6 +93,7 @@ fun OverviewScreen(
     onOpenCategoryBudgets: () -> Unit,
     onOpenRecurringManager: () -> Unit,
     onOpenDebtBook: () -> Unit,
+    onOpenQuickChat: () -> Unit,
     onLogTemplate: (ExpenseTemplate) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -125,11 +127,41 @@ fun OverviewScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                MonthSwitcherPill(
-                    label = state.overviewMonth.format(monthFormatter),
-                    onPrevious = { onShiftMonth(-1) },
-                    onNext = { onShiftMonth(1) }
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = onOpenQuickChat,
+                        shape = RoundedCornerShape(50),
+                        color = MoneyColors.PeriodBViolet.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, MoneyColors.PeriodBViolet.copy(alpha = 0.30f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "AI Quick Chat",
+                                tint = MoneyColors.PeriodBViolet,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "AI",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MoneyColors.PeriodBViolet
+                            )
+                        }
+                    }
+                    MonthSwitcherPill(
+                        label = state.overviewMonth.format(monthFormatter),
+                        onPrevious = { onShiftMonth(-1) },
+                        onNext = { onShiftMonth(1) }
+                    )
+                }
             }
         }
 

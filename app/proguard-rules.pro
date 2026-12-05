@@ -9,3 +9,6 @@
 -keepclassmembers class android.os.SystemProperties {
     public static java.lang.String get(java.lang.String, java.lang.String);
 }
+
+# ML Kit GenAI Prompt (AICore) R8 rules
+-dontwarn com.google.mlkit.genai.**

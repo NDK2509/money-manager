@@ -3,13 +3,18 @@ package com.xiaomi.moneymanager.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.xiaomi.moneymanager.ai.AiCoreDownloadEvent
+import com.xiaomi.moneymanager.ai.AiCoreQuickChatService
+import com.xiaomi.moneymanager.data.CategoryPalette
 import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.ExpenseCategory
 import com.xiaomi.moneymanager.data.ExpenseRepository
 import com.xiaomi.moneymanager.data.FinanceRepository
+import com.xiaomi.moneymanager.data.MoneyFormatter
 import com.xiaomi.moneymanager.data.PaymentWallet
 import com.xiaomi.moneymanager.data.UserPreferences
 import com.xiaomi.moneymanager.data.UserPreferencesRepository
+import com.xiaomi.moneymanager.domain.AiCoreAvailability
 import com.xiaomi.moneymanager.domain.CategoryBudget
 import com.xiaomi.moneymanager.domain.CategoryBudgetStatus
 import com.xiaomi.moneymanager.domain.CategoryCapacityEngine
@@ -32,6 +37,12 @@ import com.xiaomi.moneymanager.domain.MoneyBackupPayload
 import com.xiaomi.moneymanager.domain.MonthTotal
 import com.xiaomi.moneymanager.domain.MonthlyCalendarStats
 import com.xiaomi.moneymanager.domain.MonthlyDuration
+import com.xiaomi.moneymanager.domain.QuickChatActionRecord
+import com.xiaomi.moneymanager.domain.QuickChatDraft
+import com.xiaomi.moneymanager.domain.QuickChatMessage
+import com.xiaomi.moneymanager.domain.QuickChatParser
+import com.xiaomi.moneymanager.domain.QuickChatRecordKind
+import com.xiaomi.moneymanager.domain.QuickChatSender
 import com.xiaomi.moneymanager.domain.RecurringEngine
 import com.xiaomi.moneymanager.domain.RecurringRule
 import com.xiaomi.moneymanager.domain.SpendForecast
@@ -157,7 +168,24 @@ data class MoneyManagerUiState(
     val debtEditorInitialDate: LocalDate = LocalDate.now(),
     val debtEditorInitialCreditorId: Long? = null,
     val debtEditorInitialDirection: DebtDirection = DebtDirection.I_OWE,
-    val pendingRestorePayload: MoneyBackupPayload? = null
+    val pendingRestorePayload: MoneyBackupPayload? = null,
+
+    // AI Quick Chat
+    val isQuickChatVisible: Boolean = false,
+    val quickChatMessages: List<QuickChatMessage> = emptyList(),
+    val pendingQuickChatDraft: QuickChatDraft? = null,
+    val aiCoreAvailability: AiCoreAvailability = AiCoreAvailability.CHECKING,
+    val aiCoreDownloadBytes: Long? = null,
+    val isQuickChatProcessing: Boolean = false
+)
+
+private data class QuickChatSessionState(
+    val isVisible: Boolean = false,
+    val messages: List<QuickChatMessage> = emptyList(),
+    val pendingDraft: QuickChatDraft? = null,
+    val availability: AiCoreAvailability = AiCoreAvailability.CHECKING,
+    val downloadBytes: Long? = null,
+    val isProcessing: Boolean = false
 )
 
 private data class FinanceBundle(
@@ -200,10 +228,12 @@ private data class FilterState(
 class MoneyManagerViewModel(
     private val expenseRepository: ExpenseRepository,
     private val financeRepository: FinanceRepository,
-    private val preferencesRepository: UserPreferencesRepository
+    private val preferencesRepository: UserPreferencesRepository,
+    private val aiQuickChatService: AiCoreQuickChatService? = null
 ) : ViewModel() {
 
     private val filterState = MutableStateFlow(FilterState())
+    private val quickChatState = MutableStateFlow(QuickChatSessionState())
 
     private val financeBundleFlow = combine(
         combine(
@@ -231,8 +261,8 @@ class MoneyManagerViewModel(
     val uiState: StateFlow<MoneyManagerUiState> = combine(
         financeBundleFlow,
         preferencesRepository.preferencesFlow,
-        filterState
-    ) { bundle, prefs, filters ->
+        combine(filterState, quickChatState, ::Pair)
+    ) { bundle, prefs, (filters, chatState) ->
         val today = LocalDate.now()
         val expenses = bundle.expenses
         val customCategories = bundle.customCategories
@@ -430,7 +460,13 @@ class MoneyManagerViewModel(
             debtEditorInitialDate = filters.debtEditorInitialDate,
             debtEditorInitialCreditorId = filters.debtEditorInitialCreditorId,
             debtEditorInitialDirection = filters.debtEditorInitialDirection,
-            pendingRestorePayload = filters.pendingRestorePayload
+            pendingRestorePayload = filters.pendingRestorePayload,
+            isQuickChatVisible = chatState.isVisible,
+            quickChatMessages = chatState.messages,
+            pendingQuickChatDraft = chatState.pendingDraft,
+            aiCoreAvailability = chatState.availability,
+            aiCoreDownloadBytes = chatState.downloadBytes,
+            isQuickChatProcessing = chatState.isProcessing
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -1049,17 +1085,344 @@ class MoneyManagerViewModel(
         }
     }
 
+    // --- AI Quick Chat (AICore + Smart Local Parser) ---
+
+    fun openQuickChat() {
+        quickChatState.update { state ->
+            val seededMessages = if (state.messages.isEmpty()) {
+                listOf(
+                    QuickChatMessage(
+                        sender = QuickChatSender.ASSISTANT,
+                        text = "Type an expense or debt to auto-save — e.g. \"Lunch \$15 via card\", \"Owe Alex \$50\", or \"Sam owes me \$30\"."
+                    )
+                )
+            } else {
+                state.messages
+            }
+            state.copy(isVisible = true, messages = seededMessages)
+        }
+        refreshAiCoreAvailability()
+    }
+
+    fun closeQuickChat() {
+        quickChatState.update { it.copy(isVisible = false) }
+    }
+
+    fun clearQuickChat() {
+        quickChatState.update { state ->
+            state.copy(
+                messages = listOf(
+                    QuickChatMessage(
+                        sender = QuickChatSender.ASSISTANT,
+                        text = "Chat cleared. What expense or debt would you like to record?"
+                    )
+                ),
+                pendingDraft = null,
+                isProcessing = false
+            )
+        }
+    }
+
+    fun refreshAiCoreAvailability() {
+        val service = aiQuickChatService
+        if (service == null) {
+            quickChatState.update { it.copy(availability = AiCoreAvailability.UNAVAILABLE) }
+            return
+        }
+        quickChatState.update { it.copy(availability = AiCoreAvailability.CHECKING) }
+        viewModelScope.launch {
+            val status = service.checkAvailability()
+            quickChatState.update { it.copy(availability = status) }
+            if (status == AiCoreAvailability.AVAILABLE) {
+                service.warmup()
+            }
+        }
+    }
+
+    fun downloadAiCoreModel() {
+        val service = aiQuickChatService ?: return
+        if (quickChatState.value.availability == AiCoreAvailability.DOWNLOADING) return
+        quickChatState.update {
+            it.copy(
+                availability = AiCoreAvailability.DOWNLOADING,
+                downloadBytes = 0L
+            )
+        }
+        viewModelScope.launch {
+            service.downloadModel().collect { event ->
+                when (event) {
+                    is AiCoreDownloadEvent.Progress -> {
+                        quickChatState.update {
+                            it.copy(
+                                availability = AiCoreAvailability.DOWNLOADING,
+                                downloadBytes = event.bytesDownloaded
+                            )
+                        }
+                    }
+
+                    AiCoreDownloadEvent.Completed -> {
+                        val updated = service.checkAvailability()
+                        quickChatState.update {
+                            it.copy(
+                                availability = updated,
+                                downloadBytes = null,
+                                messages = it.messages + QuickChatMessage(
+                                    sender = QuickChatSender.ASSISTANT,
+                                    text = "AI Core Gemini Nano is ready on this device!"
+                                )
+                            )
+                        }
+                    }
+
+                    is AiCoreDownloadEvent.Failed -> {
+                        val updated = service.checkAvailability()
+                        quickChatState.update {
+                            it.copy(
+                                availability = updated,
+                                downloadBytes = null,
+                                messages = it.messages + QuickChatMessage(
+                                    sender = QuickChatSender.ASSISTANT,
+                                    text = "Could not download AI Core (${event.reason}). Offline Smart Parser is still active.",
+                                    isError = true
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun sendQuickChatMessage(rawInput: String) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty() || quickChatState.value.isProcessing) return
+
+        val snapshot = uiState.value
+        val currentSession = quickChatState.value
+        val userMsg = QuickChatMessage(sender = QuickChatSender.USER, text = trimmed)
+
+        quickChatState.update {
+            it.copy(
+                messages = it.messages + userMsg,
+                isProcessing = true
+            )
+        }
+
+        viewModelScope.launch {
+            val defaultDate = when (snapshot.activeTab) {
+                MainTab.CALENDAR -> snapshot.selectedCalendarDate
+                else -> LocalDate.now()
+            }
+            val fallbackDraft = QuickChatParser.parseLocalFallback(
+                input = trimmed,
+                pendingDraft = currentSession.pendingDraft,
+                today = defaultDate,
+                currency = snapshot.currency,
+                categories = snapshot.allCategories,
+                creditors = snapshot.creditors
+            )
+            val aiOutcome = if (
+                aiQuickChatService != null &&
+                (currentSession.availability == AiCoreAvailability.AVAILABLE ||
+                    currentSession.availability == AiCoreAvailability.CHECKING)
+            ) {
+                aiQuickChatService.extractStructured(
+                    userMessage = trimmed,
+                    pendingDraft = currentSession.pendingDraft,
+                    today = defaultDate,
+                    currency = snapshot.currency,
+                    categories = snapshot.allCategories,
+                    creditors = snapshot.creditors
+                ).also { outcome ->
+                    if (outcome != null && currentSession.availability != AiCoreAvailability.AVAILABLE) {
+                        quickChatState.update { it.copy(availability = AiCoreAvailability.AVAILABLE) }
+                    }
+                }
+            } else {
+                null
+            }
+
+            val merged = QuickChatParser.mergeWithAiAndFallback(
+                aiOutcome = aiOutcome,
+                fallbackDraft = fallbackDraft,
+                pendingDraft = currentSession.pendingDraft,
+                categories = snapshot.allCategories
+            )
+            val draft = merged.draft
+
+            if (!draft.isComplete()) {
+                val followUp = merged.assistantReply?.takeIf { it.isNotBlank() }
+                    ?: QuickChatParser.buildMissingInfoPrompt(draft, snapshot.currency)
+                quickChatState.update {
+                    it.copy(
+                        messages = it.messages + QuickChatMessage(
+                            sender = QuickChatSender.ASSISTANT,
+                            text = followUp,
+                            usedAiCore = merged.usedAiCore
+                        ),
+                        pendingDraft = if (draft.hasAnyField) draft else it.pendingDraft,
+                        isProcessing = false
+                    )
+                }
+                return@launch
+            }
+
+            val resolvedDate = draft.date ?: defaultDate
+            val amountCents = draft.amountCents ?: 0L
+
+            when (draft.kind) {
+                QuickChatRecordKind.EXPENSE -> {
+                    val category = snapshot.allCategories.firstOrNull { it.id == draft.categoryId }
+                        ?: ExpenseCategory.OTHER
+                    val wallet = draft.walletId?.let { PaymentWallet.fromId(it) } ?: PaymentWallet.CASH
+                    val title = draft.title.orEmpty().trim()
+                    val newExpense = Expense(
+                        id = 0L,
+                        title = title,
+                        amountCents = amountCents,
+                        category = category,
+                        wallet = wallet,
+                        date = resolvedDate,
+                        note = draft.note.trim()
+                    )
+                    val savedId = expenseRepository.saveExpense(newExpense)
+                    val persistedExpense = newExpense.copy(id = savedId)
+                    val formattedAmt = MoneyFormatter.format(amountCents, snapshot.currency)
+                    val replyText = "Added expense \"$title\" · $formattedAmt (${category.displayName} · ${wallet.displayName})."
+                    quickChatState.update {
+                        it.copy(
+                            messages = it.messages + QuickChatMessage(
+                                sender = QuickChatSender.ASSISTANT,
+                                text = replyText,
+                                addedRecord = QuickChatActionRecord(
+                                    kind = QuickChatRecordKind.EXPENSE,
+                                    expense = persistedExpense
+                                ),
+                                usedAiCore = merged.usedAiCore
+                            ),
+                            pendingDraft = null,
+                            isProcessing = false
+                        )
+                    }
+                }
+
+                QuickChatRecordKind.DEBT -> {
+                    val direction = draft.debtDirection ?: DebtDirection.I_OWE
+                    val personRaw = draft.personName?.trim().orEmpty()
+                    var creditorId: Long? = null
+                    var creditorName = ""
+                    if (personRaw.isNotEmpty()) {
+                        val normalizedPerson = QuickChatParser.normalizeFolded(personRaw)
+                        val existingCreditor = snapshot.creditors.firstOrNull {
+                            QuickChatParser.normalizeFolded(it.name) == normalizedPerson
+                        }
+                        if (existingCreditor != null) {
+                            creditorId = existingCreditor.id
+                            creditorName = existingCreditor.name
+                        } else {
+                            val palette = CategoryPalette.colorSwatches
+                            val colorHex = palette[kotlin.math.abs(personRaw.hashCode()) % palette.size]
+                            creditorId = financeRepository.saveCreditor(
+                                Creditor(
+                                    name = personRaw,
+                                    colorHex = colorHex,
+                                    createdAtMillis = System.currentTimeMillis()
+                                )
+                            )
+                            creditorName = personRaw
+                        }
+                    }
+
+                    val resolvedTitle = draft.title?.trim()?.takeIf { it.isNotEmpty() } ?: when {
+                        creditorName.isNotEmpty() && direction == DebtDirection.OWED_TO_ME -> "$creditorName owes me"
+                        creditorName.isNotEmpty() -> "Debt - $creditorName"
+                        direction == DebtDirection.OWED_TO_ME -> "Owed to Me"
+                        else -> "Debt"
+                    }
+                    val newDebt = Debt(
+                        id = 0L,
+                        title = resolvedTitle,
+                        amountCents = amountCents,
+                        date = resolvedDate,
+                        note = draft.note.trim(),
+                        createdAtMillis = System.currentTimeMillis(),
+                        creditorId = creditorId,
+                        creditorName = creditorName,
+                        isPaid = false,
+                        paidAtMillis = null,
+                        direction = direction
+                    )
+                    val savedDebtId = financeRepository.saveDebt(newDebt)
+                    val persistedDebt = newDebt.copy(id = savedDebtId)
+                    val formattedAmt = MoneyFormatter.format(amountCents, snapshot.currency)
+                    val dirLabel = if (direction == DebtDirection.OWED_TO_ME) "Owed to Me" else "I Owe"
+                    val replyText = "Added to Debt Book: \"$resolvedTitle\" · $formattedAmt ($dirLabel)."
+                    quickChatState.update {
+                        it.copy(
+                            messages = it.messages + QuickChatMessage(
+                                sender = QuickChatSender.ASSISTANT,
+                                text = replyText,
+                                addedRecord = QuickChatActionRecord(
+                                    kind = QuickChatRecordKind.DEBT,
+                                    debt = persistedDebt
+                                ),
+                                usedAiCore = merged.usedAiCore
+                            ),
+                            pendingDraft = null,
+                            isProcessing = false
+                        )
+                    }
+                }
+
+                null -> {
+                    quickChatState.update { it.copy(isProcessing = false) }
+                }
+            }
+        }
+    }
+
+    fun undoQuickChatRecord(messageId: String) {
+        val msg = quickChatState.value.messages.firstOrNull { it.id == messageId } ?: return
+        val record = msg.addedRecord ?: return
+        if (record.isUndone) return
+
+        viewModelScope.launch {
+            when (record.kind) {
+                QuickChatRecordKind.EXPENSE -> record.expense?.let { expenseRepository.deleteExpense(it.id) }
+                QuickChatRecordKind.DEBT -> record.debt?.let { financeRepository.deleteDebt(it.id) }
+            }
+            quickChatState.update { state ->
+                state.copy(
+                    messages = state.messages.map { item ->
+                        if (item.id == messageId) {
+                            item.copy(addedRecord = record.copy(isUndone = true))
+                        } else {
+                            item
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        aiQuickChatService?.close()
+    }
+
     class Factory(
         private val expenseRepository: ExpenseRepository,
         private val financeRepository: FinanceRepository,
-        private val preferencesRepository: UserPreferencesRepository
+        private val preferencesRepository: UserPreferencesRepository,
+        private val aiQuickChatService: AiCoreQuickChatService? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return MoneyManagerViewModel(
                 expenseRepository = expenseRepository,
                 financeRepository = financeRepository,
-                preferencesRepository = preferencesRepository
+                preferencesRepository = preferencesRepository,
+                aiQuickChatService = aiQuickChatService
             ) as T
         }
     }
