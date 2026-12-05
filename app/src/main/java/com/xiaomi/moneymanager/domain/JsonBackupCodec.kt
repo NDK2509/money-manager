@@ -23,7 +23,8 @@ data class MoneyBackupPayload(
     val categoryBudgets: List<CategoryBudget> = emptyList(),
     val recurringRules: List<RecurringRule> = emptyList(),
     val templates: List<ExpenseTemplate> = emptyList(),
-    val debts: List<Debt> = emptyList()
+    val debts: List<Debt> = emptyList(),
+    val creditors: List<Creditor> = emptyList()
 )
 
 /**
@@ -31,7 +32,7 @@ data class MoneyBackupPayload(
  */
 object JsonBackupCodec {
 
-    const val CURRENT_SCHEMA_VERSION = 5
+    const val CURRENT_SCHEMA_VERSION = 6
     const val MAX_BACKUP_BYTES = 5 * 1024 * 1024 // 5 MiB
     private const val MAX_NESTING_DEPTH = 64
 
@@ -138,9 +139,28 @@ object JsonBackupCodec {
             sb.append("      \"amountCents\": ").append(d.amountCents).append(",\n")
             sb.append("      \"date\": ").append(quote(d.date.toString())).append(",\n")
             sb.append("      \"note\": ").append(quote(d.note)).append(",\n")
-            sb.append("      \"createdAtMillis\": ").append(d.createdAtMillis).append("\n")
+            sb.append("      \"createdAtMillis\": ").append(d.createdAtMillis).append(",\n")
+            sb.append("      \"creditorId\": ").append(d.creditorId?.toString() ?: "null").append(",\n")
+            sb.append("      \"creditorName\": ").append(quote(d.creditorName)).append(",\n")
+            sb.append("      \"isPaid\": ").append(d.isPaid).append(",\n")
+            sb.append("      \"paidAtMillis\": ").append(d.paidAtMillis?.toString() ?: "null").append("\n")
             sb.append("    }")
             if (idx < payload.debts.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append("  ],\n")
+
+        sb.append("  \"creditors\": [\n")
+        payload.creditors.forEachIndexed { idx, c ->
+            sb.append("    {\n")
+            sb.append("      \"id\": ").append(c.id).append(",\n")
+            sb.append("      \"name\": ").append(quote(c.name)).append(",\n")
+            sb.append("      \"phone\": ").append(quote(c.phone)).append(",\n")
+            sb.append("      \"note\": ").append(quote(c.note)).append(",\n")
+            sb.append("      \"colorHex\": ").append(c.colorHex).append(",\n")
+            sb.append("      \"createdAtMillis\": ").append(c.createdAtMillis).append("\n")
+            sb.append("    }")
+            if (idx < payload.creditors.lastIndex) sb.append(',')
             sb.append('\n')
         }
         sb.append("  ]\n")
@@ -324,12 +344,39 @@ object JsonBackupCodec {
                     ?: throw IllegalArgumentException("Debt missing date")
                 val date = parseIsoDate(dateStr, "debt.date")
                 val title = (obj["title"] as? String)?.takeIf { it.isNotBlank() } ?: "Debt"
+                val creditorId = optionalLong(obj, "creditorId")
+                if (creditorId != null) {
+                    require(creditorId >= 0L) { "Debt creditorId cannot be negative" }
+                }
+                val isPaid = optionalBoolean(obj, "isPaid", false)
+                val paidAtMillis = optionalLong(obj, "paidAtMillis")
                 Debt(
                     id = id,
                     title = title,
                     amountCents = amount,
                     date = date,
                     note = (obj["note"] as? String).orEmpty(),
+                    createdAtMillis = optionalLong(obj, "createdAtMillis") ?: System.currentTimeMillis(),
+                    creditorId = creditorId,
+                    creditorName = (obj["creditorName"] as? String).orEmpty(),
+                    isPaid = isPaid,
+                    paidAtMillis = if (isPaid) (paidAtMillis ?: optionalLong(obj, "createdAtMillis") ?: System.currentTimeMillis()) else null
+                )
+            }
+
+            val creditors = parseList(root["creditors"]).mapNotNull { item ->
+                val obj = item as? Map<*, *>
+                    ?: throw IllegalArgumentException("Creditor entry must be an object")
+                val id = optionalLong(obj, "id") ?: 0L
+                require(id >= 0L) { "Creditor id cannot be negative" }
+                val name = (obj["name"] as? String)?.trim().orEmpty()
+                if (name.isEmpty()) return@mapNotNull null
+                Creditor(
+                    id = id,
+                    name = name,
+                    phone = (obj["phone"] as? String).orEmpty(),
+                    note = (obj["note"] as? String).orEmpty(),
+                    colorHex = optionalLong(obj, "colorHex") ?: 0xFFEF4444L,
                     createdAtMillis = optionalLong(obj, "createdAtMillis") ?: System.currentTimeMillis()
                 )
             }
@@ -344,7 +391,8 @@ object JsonBackupCodec {
                     categoryBudgets = categoryBudgets,
                     recurringRules = recurringRules,
                     templates = templates,
-                    debts = debts
+                    debts = debts,
+                    creditors = creditors
                 )
             )
         } catch (e: Exception) {

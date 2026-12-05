@@ -16,6 +16,9 @@ interface DebtDao {
     @Query("SELECT * FROM debts ORDER BY dateEpochDay DESC, createdAtMillis DESC, id DESC")
     suspend fun getAllOnce(): List<DebtEntity>
 
+    @Query("SELECT * FROM debts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): DebtEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: DebtEntity): Long
 
@@ -25,8 +28,21 @@ interface DebtDao {
     @Update
     suspend fun update(entity: DebtEntity)
 
-    @Query("DELETE FROM debts WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    @Query(
+        "UPDATE debts SET isPaid = 1, paidAtMillis = :paidAtMillis, creditorName = :creditorName " +
+            "WHERE id = :id AND isPaid = 0"
+    )
+    suspend fun markPaid(id: Long, creditorName: String, paidAtMillis: Long): Int
+
+    @Query(
+        "UPDATE debts SET creditorId = NULL, " +
+            "creditorName = CASE WHEN creditorName = '' THEN :fallbackName ELSE creditorName END " +
+            "WHERE creditorId = :creditorId"
+    )
+    suspend fun clearCreditorId(creditorId: Long, fallbackName: String)
+
+    @Query("DELETE FROM debts WHERE id = :id AND isPaid = 0")
+    suspend fun deleteUnpaidById(id: Long)
 
     @Query("DELETE FROM debts")
     suspend fun deleteAll()

@@ -22,6 +22,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +32,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +49,7 @@ import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.MoneyFormatter
 import com.xiaomi.moneymanager.domain.DaySpendingSummary
 import com.xiaomi.moneymanager.domain.Debt
+import com.xiaomi.moneymanager.domain.DebtLedgerEngine
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.ui.MoneyManagerUiState
 import com.xiaomi.moneymanager.ui.components.CategoryBadge
@@ -64,6 +71,7 @@ fun CalendarScreen(
     onDeleteExpense: (Expense) -> Unit,
     onEditDebt: (Debt) -> Unit,
     onMarkDebtDone: (Debt) -> Unit,
+    onOpenDebtBook: () -> Unit,
     onOpenRecurringManager: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -76,6 +84,8 @@ fun CalendarScreen(
         buildMonthGridCells(state.calendarMonth)
     }
     val selectedDaySummary = stats.dailySummaries[state.selectedCalendarDate]
+    val creditorsById = remember(state.creditors) { state.creditors.associateBy { it.id } }
+    var confirmDoneDebt by remember { mutableStateOf<Debt?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -162,7 +172,10 @@ fun CalendarScreen(
                     shape = RoundedCornerShape(18.dp),
                     color = MoneyColors.CoralDanger.copy(alpha = 0.11f),
                     border = BorderStroke(1.dp, MoneyColors.CoralDanger.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenDebtBook)
                 ) {
                     Column(
                         modifier = Modifier
@@ -170,7 +183,7 @@ fun CalendarScreen(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "Unpaid Debts (${state.allDebts.size})",
+                            text = "Unpaid Debts (${state.debtLedgerSummary.activeDebtCount}) • Open Debt Book ›",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MoneyColors.CoralDanger
@@ -326,9 +339,14 @@ fun CalendarScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (debt.note.isNotBlank()) {
+                                    val creditorLabel = DebtLedgerEngine.resolveCreditorDisplayName(debt, creditorsById)
+                                    val subtitle = buildList {
+                                        if (creditorLabel.isNotBlank()) add(creditorLabel)
+                                        if (debt.note.isNotBlank()) add(debt.note)
+                                    }.joinToString(" • ")
+                                    if (subtitle.isNotBlank()) {
                                         Text(
-                                            text = debt.note,
+                                            text = subtitle,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -348,7 +366,7 @@ fun CalendarScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(MoneyColors.EmeraldSaving.copy(alpha = 0.18f))
-                                        .clickable { onMarkDebtDone(debt) }
+                                        .clickable { confirmDoneDebt = debt }
                                         .padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -458,6 +476,34 @@ fun CalendarScreen(
                 onDelete = { onDeleteExpense(expense) }
             )
         }
+    }
+
+    confirmDoneDebt?.let { debt ->
+        AlertDialog(
+            onDismissRequest = { confirmDoneDebt = null },
+            title = { Text("Mark Debt as Done?") },
+            text = {
+                Text(
+                    "\"${debt.title}\" will be moved to Debt History and locked so it cannot be edited."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onMarkDebtDone(debt)
+                        confirmDoneDebt = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MoneyColors.EmeraldSaving)
+                ) {
+                    Text("Mark Done")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDoneDebt = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

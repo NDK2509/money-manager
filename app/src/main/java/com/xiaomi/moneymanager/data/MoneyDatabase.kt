@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecurringRuleEntity::class,
         ExpenseTemplateEntity::class,
         CustomCategoryEntity::class,
-        DebtEntity::class
+        DebtEntity::class,
+        CreditorEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class MoneyDatabase : RoomDatabase() {
@@ -27,6 +28,7 @@ abstract class MoneyDatabase : RoomDatabase() {
     abstract fun expenseTemplateDao(): ExpenseTemplateDao
     abstract fun customCategoryDao(): CustomCategoryDao
     abstract fun debtDao(): DebtDao
+    abstract fun creditorDao(): CreditorDao
 
     companion object {
         @Volatile
@@ -124,6 +126,29 @@ abstract class MoneyDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS creditors (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        note TEXT NOT NULL,
+                        colorHex INTEGER NOT NULL,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE debts ADD COLUMN creditorId INTEGER")
+                db.execSQL("ALTER TABLE debts ADD COLUMN creditorName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE debts ADD COLUMN isPaid INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE debts ADD COLUMN paidAtMillis INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_debts_creditorId ON debts (creditorId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_debts_isPaid ON debts (isPaid)")
+            }
+        }
+
         fun getInstance(context: Context): MoneyDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -131,7 +156,7 @@ abstract class MoneyDatabase : RoomDatabase() {
                     MoneyDatabase::class.java,
                     "money_manager.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

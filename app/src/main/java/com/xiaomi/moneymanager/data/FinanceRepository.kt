@@ -6,6 +6,7 @@ import com.xiaomi.moneymanager.data.ExpenseRepository.Companion.toDomain
 import com.xiaomi.moneymanager.data.ExpenseRepository.Companion.toEntity
 import com.xiaomi.moneymanager.domain.BackupPreferences
 import com.xiaomi.moneymanager.domain.CategoryBudget
+import com.xiaomi.moneymanager.domain.Creditor
 import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.ExpenseTemplate
 import com.xiaomi.moneymanager.domain.MoneyBackupPayload
@@ -28,26 +29,80 @@ class FinanceRepository(
     private val templateDao = database.expenseTemplateDao()
     private val customCategoryDao = database.customCategoryDao()
     private val debtDao = database.debtDao()
+    private val creditorDao = database.creditorDao()
+
+    fun observeCreditors(): Flow<List<Creditor>> =
+        creditorDao.observeAll().map { list -> list.map { it.toDomain() } }
+
+    suspend fun saveCreditor(creditor: Creditor): Long = withContext(Dispatchers.IO) {
+        val entity = creditor.toEntity()
+        if (creditor.id == 0L) {
+            creditorDao.insert(entity)
+        } else {
+            creditorDao.update(entity)
+            creditor.id
+        }
+    }
+
+    suspend fun deleteCreditor(creditorId: Long) = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val existing = creditorDao.getById(creditorId)
+            if (existing != null) {
+                debtDao.clearCreditorId(creditorId, existing.name)
+                creditorDao.deleteById(creditorId)
+            }
+        }
+    }
 
     fun observeDebts(): Flow<List<Debt>> =
         debtDao.observeAll().map { list -> list.map { it.toDomain() } }
 
+    /**
+     * Saves or updates an unpaid debt. Paid (Done) debts are strictly immutable and cannot be modified.
+     */
     suspend fun saveDebt(debt: Debt): Long = withContext(Dispatchers.IO) {
-        val entity = debt.toEntity()
-        if (debt.id == 0L) {
+        if (debt.id != 0L) {
+            val existing = debtDao.getById(debt.id)
+            if (existing != null && existing.isPaid) {
+                return@withContext existing.id
+            }
+        }
+        val resolvedCreditorName = debt.creditorId?.let { cid ->
+            creditorDao.getById(cid)?.name
+        } ?: debt.creditorName
+        val safeDebt = debt.copy(
+            creditorName = resolvedCreditorName,
+            isPaid = false,
+            paidAtMillis = null
+        )
+        val entity = safeDebt.toEntity()
+        if (safeDebt.id == 0L) {
             debtDao.insert(entity)
         } else {
             debtDao.update(entity)
-            debt.id
+            safeDebt.id
         }
     }
 
-    suspend fun restoreDebt(debt: Debt): Long = withContext(Dispatchers.IO) {
-        debtDao.insert(debt.toEntity())
+    /**
+     * Locks a debt as Done and preserves it permanently in Debt History.
+     */
+    suspend fun markDebtPaid(
+        debtId: Long,
+        paidAtMillis: Long = System.currentTimeMillis()
+    ): Boolean = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            val existing = debtDao.getById(debtId) ?: return@withTransaction false
+            if (existing.isPaid) return@withTransaction false
+            val snapshotCreditorName = existing.creditorId?.let { cid ->
+                creditorDao.getById(cid)?.name
+            } ?: existing.creditorName
+            debtDao.markPaid(debtId, snapshotCreditorName, paidAtMillis) > 0
+        }
     }
 
     suspend fun deleteDebt(id: Long) = withContext(Dispatchers.IO) {
-        debtDao.deleteById(id)
+        debtDao.deleteUnpaidById(id)
     }
 
     fun observeCustomCategories(): Flow<List<ExpenseCategory>> =
@@ -271,7 +326,8 @@ class FinanceRepository(
                 categoryBudgets = categoryBudgetDao.getAllOnce().map { it.toDomain(customCats) },
                 recurringRules = recurringRuleDao.getAllOnce().map { it.toDomain(customCats) },
                 templates = templateDao.getAllOnce().map { it.toDomain(customCats) },
-                debts = debtDao.getAllOnce().map { it.toDomain() }
+                debts = debtDao.getAllOnce().map { it.toDomain() },
+                creditors = creditorDao.getAllOnce().map { it.toDomain() }
             )
         }
 
@@ -286,6 +342,7 @@ class FinanceRepository(
                     templateDao.deleteAll()
                     customCategoryDao.deleteAll()
                     debtDao.deleteAll()
+                    creditorDao.deleteAll()
 
                     if (customToInsert.isNotEmpty()) {
                         customCategoryDao.insertAll(customToInsert.map { it.toCustomEntity() })
@@ -301,6 +358,9 @@ class FinanceRepository(
                     }
                     if (payload.templates.isNotEmpty()) {
                         templateDao.insertAll(payload.templates.map { it.toEntity() })
+                    }
+                    if (payload.creditors.isNotEmpty()) {
+                        creditorDao.insertAll(payload.creditors.map { it.toEntity() })
                     }
                     if (payload.debts.isNotEmpty()) {
                         debtDao.insertAll(payload.debts.map { it.toEntity() })
@@ -323,8 +383,22 @@ class FinanceRepository(
                     if (payload.templates.isNotEmpty()) {
                         templateDao.insertAll(payload.templates.map { it.copy(id = 0L).toEntity() })
                     }
+                    val creditorIdMap = mutableMapOf<Long, Long>()
+                    payload.creditors.forEach { creditor ->
+                        val newId = creditorDao.insert(creditor.copy(id = 0L).toEntity())
+                        if (creditor.id > 0L) {
+                            creditorIdMap[creditor.id] = newId
+                        }
+                    }
                     if (payload.debts.isNotEmpty()) {
-                        debtDao.insertAll(payload.debts.map { it.copy(id = 0L).toEntity() })
+                        debtDao.insertAll(
+                            payload.debts.map { d ->
+                                d.copy(
+                                    id = 0L,
+                                    creditorId = d.creditorId?.let { oldId -> creditorIdMap[oldId] }
+                                ).toEntity()
+                            }
+                        )
                     }
                 }
             }
@@ -338,6 +412,7 @@ class FinanceRepository(
             templateDao.deleteAll()
             customCategoryDao.deleteAll()
             debtDao.deleteAll()
+            creditorDao.deleteAll()
         }
     }
 
@@ -421,7 +496,11 @@ class FinanceRepository(
         amountCents = amountCents,
         date = LocalDate.ofEpochDay(dateEpochDay),
         note = note,
-        createdAtMillis = createdAtMillis
+        createdAtMillis = createdAtMillis,
+        creditorId = creditorId,
+        creditorName = creditorName,
+        isPaid = isPaid,
+        paidAtMillis = paidAtMillis
     )
 
     private fun Debt.toEntity(): DebtEntity = DebtEntity(
@@ -430,6 +509,28 @@ class FinanceRepository(
         amountCents = amountCents,
         dateEpochDay = date.toEpochDay(),
         note = note,
+        createdAtMillis = createdAtMillis,
+        creditorId = creditorId,
+        creditorName = creditorName,
+        isPaid = isPaid,
+        paidAtMillis = paidAtMillis
+    )
+
+    private fun CreditorEntity.toDomain(): Creditor = Creditor(
+        id = id,
+        name = name,
+        phone = phone,
+        note = note,
+        colorHex = colorHex,
+        createdAtMillis = createdAtMillis
+    )
+
+    private fun Creditor.toEntity(): CreditorEntity = CreditorEntity(
+        id = id,
+        name = name,
+        phone = phone,
+        note = note,
+        colorHex = colorHex,
         createdAtMillis = createdAtMillis
     )
 }

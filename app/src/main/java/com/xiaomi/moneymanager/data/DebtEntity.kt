@@ -6,7 +6,11 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "debts",
-    indices = [Index(value = ["dateEpochDay"])]
+    indices = [
+        Index(value = ["dateEpochDay"]),
+        Index(value = ["creditorId"]),
+        Index(value = ["isPaid"])
+    ]
 )
 data class DebtEntity(
     @PrimaryKey(autoGenerate = true)
@@ -15,5 +19,9 @@ data class DebtEntity(
     val amountCents: Long,
     val dateEpochDay: Long,
     val note: String = "",
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    val creditorId: Long? = null,
+    val creditorName: String = "",
+    val isPaid: Boolean = false,
+    val paidAtMillis: Long? = null
 )

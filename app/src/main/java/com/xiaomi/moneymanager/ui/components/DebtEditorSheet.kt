@@ -1,5 +1,6 @@
 package com.xiaomi.moneymanager.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,11 +21,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.PersonAddAlt1
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -48,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.MoneyFormatter
+import com.xiaomi.moneymanager.domain.Creditor
 import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.ui.theme.MoneyColors
 import java.time.Instant
@@ -61,11 +66,17 @@ import java.util.Locale
 fun DebtEditorSheet(
     editingDebt: Debt?,
     initialDate: LocalDate,
+    initialCreditorId: Long?,
     currency: CurrencyConfig,
+    creditors: List<Creditor>,
+    onQuickCreateCreditor: (name: String, onCreated: (Long) -> Unit) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (title: String, amountCents: Long, date: LocalDate, note: String) -> Unit,
+    onSave: (title: String, amountCents: Long, date: LocalDate, note: String, creditorId: Long?) -> Unit,
     onMarkDone: ((Debt) -> Unit)? = null
 ) {
+    // Locked History entries cannot be edited.
+    if (editingDebt?.isPaid == true) return
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var amountText by remember(editingDebt) {
         mutableStateOf(
@@ -81,7 +92,13 @@ fun DebtEditorSheet(
     var selectedDate by remember(editingDebt, initialDate) {
         mutableStateOf(editingDebt?.date ?: initialDate)
     }
+    var selectedCreditorId by remember(editingDebt, initialCreditorId) {
+        mutableStateOf(editingDebt?.creditorId ?: initialCreditorId)
+    }
+    var showNewCreditorInput by remember { mutableStateOf(false) }
+    var newCreditorName by remember { mutableStateOf("") }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showMarkDoneConfirm by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf<String?>(null) }
 
     val dateFormatter = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US) }
@@ -112,6 +129,79 @@ fun DebtEditorSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
+
+            // Creditor Picker + Quick-Create
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Creditor",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedCreditorId == null,
+                        onClick = { selectedCreditorId = null },
+                        label = { Text("None") }
+                    )
+                    creditors.forEach { creditor ->
+                        FilterChip(
+                            selected = selectedCreditorId == creditor.id,
+                            onClick = { selectedCreditorId = creditor.id },
+                            label = { Text(creditor.name) }
+                        )
+                    }
+                    FilterChip(
+                        selected = showNewCreditorInput,
+                        onClick = { showNewCreditorInput = !showNewCreditorInput },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAddAlt1,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("+ New") }
+                    )
+                }
+
+                AnimatedVisibility(visible = showNewCreditorInput) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newCreditorName,
+                            onValueChange = { newCreditorName = it },
+                            label = { Text("New creditor name") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val trimmed = newCreditorName.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    onQuickCreateCreditor(trimmed) { createdId ->
+                                        selectedCreditorId = createdId
+                                        newCreditorName = ""
+                                        showNewCreditorInput = false
+                                    }
+                                }
+                            },
+                            enabled = newCreditorName.trim().isNotEmpty(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Add")
+                        }
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = amountText,
@@ -169,7 +259,7 @@ fun DebtEditorSheet(
             OutlinedTextField(
                 value = titleText,
                 onValueChange = { titleText = it },
-                label = { Text("Title / Person (e.g. Owed to Minh)") },
+                label = { Text("Reason / Title (e.g. Lunch split)") },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -225,7 +315,7 @@ fun DebtEditorSheet(
             ) {
                 if (editingDebt != null && onMarkDone != null) {
                     OutlinedButton(
-                        onClick = { onMarkDone(editingDebt) },
+                        onClick = { showMarkDoneConfirm = true },
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MoneyColors.EmeraldSaving
                         ),
@@ -248,7 +338,7 @@ fun DebtEditorSheet(
                         if (parsedCents == null) {
                             amountError = "Enter a valid positive amount"
                         } else {
-                            onSave(titleText, parsedCents, selectedDate, noteText)
+                            onSave(titleText, parsedCents, selectedDate, noteText, selectedCreditorId)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -297,5 +387,33 @@ fun DebtEditorSheet(
         ) {
             DatePicker(state = datePickerState)
         }
+    }
+
+    if (showMarkDoneConfirm && editingDebt != null && onMarkDone != null) {
+        AlertDialog(
+            onDismissRequest = { showMarkDoneConfirm = false },
+            title = { Text("Mark Debt as Done?") },
+            text = {
+                Text(
+                    "\"${editingDebt.title}\" will be moved to Debt History and locked so it cannot be edited."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMarkDoneConfirm = false
+                        onMarkDone(editingDebt)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MoneyColors.EmeraldSaving)
+                ) {
+                    Text("Mark Done")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMarkDoneConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

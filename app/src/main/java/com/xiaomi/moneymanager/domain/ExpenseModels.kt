@@ -276,5 +276,9 @@ data class Debt(
     val amountCents: Long,
     val date: LocalDate,
     val note: String = "",
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val creditorId: Long? = null,
+    val creditorName: String = "",
+    val isPaid: Boolean = false,
+    val paidAtMillis: Long? = null
 )

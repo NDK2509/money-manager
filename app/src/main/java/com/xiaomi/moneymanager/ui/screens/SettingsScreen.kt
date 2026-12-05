@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Category
@@ -87,6 +88,8 @@ fun SettingsScreen(
     monthlyBudgetCents: Long,
     expenseCount: Int,
     debtCount: Int,
+    paidDebtCount: Int,
+    creditorCount: Int,
     allCategories: List<ExpenseCategory>,
     customCategories: List<ExpenseCategory>,
     categoryBudgetCount: Int,
@@ -97,6 +100,7 @@ fun SettingsScreen(
     onSaveBudget: (Long) -> Unit,
     onSaveCustomCategory: (editingId: String?, name: String, colorHex: Long, iconKey: String) -> Unit,
     onDeleteCustomCategory: (categoryId: String) -> Unit,
+    onOpenDebtBook: () -> Unit,
     onOpenCategoryBudgets: () -> Unit,
     onOpenRecurringManager: () -> Unit,
     onExportCsv: () -> Unit,
@@ -182,6 +186,7 @@ fun SettingsScreen(
                         Text(
                             text = "• ${pendingRestorePayload.customCategories.size} custom categories\n" +
                                 "• ${pendingRestorePayload.expenses.size} expenses\n" +
+                                "• ${pendingRestorePayload.creditors.size} creditors\n" +
                                 "• ${pendingRestorePayload.debts.size} debts\n" +
                                 "• ${pendingRestorePayload.categoryBudgets.size} category caps\n" +
                                 "• ${pendingRestorePayload.recurringRules.size} recurring rules\n" +
@@ -323,6 +328,17 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                     )
                     SettingsActionRow(
+                        icon = Icons.AutoMirrored.Rounded.MenuBook,
+                        tint = MoneyColors.CoralDanger,
+                        title = "Debt Book",
+                        subtitle = "$creditorCount creditors • $debtCount unpaid • $paidDebtCount history",
+                        onClick = onOpenDebtBook
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                    )
+                    SettingsActionRow(
                         icon = Icons.Rounded.Category,
                         tint = MoneyColors.PeriodABlue,
                         title = "Manage Categories",
@@ -433,7 +449,7 @@ fun SettingsScreen(
                     if (!confirmClear) {
                         OutlinedButton(
                             onClick = { confirmClear = true },
-                            enabled = expenseCount > 0 || debtCount > 0 || categoryBudgetCount > 0 || recurringRuleCount > 0 || customCategories.isNotEmpty(),
+                            enabled = expenseCount > 0 || debtCount > 0 || paidDebtCount > 0 || creditorCount > 0 || categoryBudgetCount > 0 || recurringRuleCount > 0 || customCategories.isNotEmpty(),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.error
                             ),

@@ -91,7 +91,7 @@ fun OverviewScreen(
     onDeleteExpense: (Expense) -> Unit,
     onOpenCategoryBudgets: () -> Unit,
     onOpenRecurringManager: () -> Unit,
-    onOpenCalendarForDebts: () -> Unit,
+    onOpenDebtBook: () -> Unit,
     onLogTemplate: (ExpenseTemplate) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -401,44 +401,82 @@ fun OverviewScreen(
             )
         }
 
-        // Active Debts Strip
-        if (state.totalDebtCents > 0L) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MoneyColors.CoralDanger.copy(alpha = 0.11f),
-                    border = BorderStroke(1.dp, MoneyColors.CoralDanger.copy(alpha = 0.35f)),
+        // Debt Book Strip
+        item {
+            val hasActiveDebt = state.totalDebtCents > 0L
+            val summary = state.debtLedgerSummary
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (hasActiveDebt) {
+                    MoneyColors.CoralDanger.copy(alpha = 0.11f)
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+                tonalElevation = if (hasActiveDebt) 0.dp else 1.dp,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (hasActiveDebt) {
+                        MoneyColors.CoralDanger.copy(alpha = 0.35f)
+                    } else {
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onOpenDebtBook)
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenCalendarForDebts)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Active Debts • ${state.allDebts.size} unpaid",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MoneyColors.CoralDanger
-                            )
-                            Text(
-                                text = "Tap to view on Calendar and mark paid",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (hasActiveDebt) {
+                                "Debt Book • ${summary.activeDebtCount} unpaid"
+                            } else {
+                                "Debt Book"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasActiveDebt) MoneyColors.CoralDanger else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${state.creditors.size} creditors • ${summary.paidDebtCount} settled in history",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (hasActiveDebt) {
                         Text(
                             text = "-${MoneyFormatter.format(state.totalDebtCents, state.currency)}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MoneyColors.CoralDanger
                         )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Open",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

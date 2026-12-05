@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.xiaomi.moneymanager.data.CategoryPalette
 import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.domain.ExpenseAnalytics
@@ -52,6 +53,7 @@ import com.xiaomi.moneymanager.ui.components.RecurringManagerSheet
 import com.xiaomi.moneymanager.ui.screens.CalendarScreen
 import com.xiaomi.moneymanager.ui.screens.ChartsScreen
 import com.xiaomi.moneymanager.ui.screens.CompareScreen
+import com.xiaomi.moneymanager.ui.screens.DebtBookScreen
 import com.xiaomi.moneymanager.ui.screens.OverviewScreen
 import com.xiaomi.moneymanager.ui.screens.SettingsScreen
 import com.xiaomi.moneymanager.util.HapticFeedbackHelper
@@ -173,20 +175,18 @@ fun MoneyManagerApp(
         }
     }
 
-    val deleteDebtWithUndo: (Debt) -> Unit = { debt ->
+    val markDebtDoneWithFeedback: (Debt) -> Unit = { debt ->
         haptics.heavyClick()
-        viewModel.deleteDebt(debt)
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val result = snackbarHostState.showSnackbar(
-                message = "Debt \"${debt.title}\" marked done",
-                actionLabel = "Undo",
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                viewModel.restoreDebt(debt)
+        viewModel.markDebtDone(debt) {
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("Saved \"${debt.title}\" to Debt History (locked)")
             }
         }
+    }
+
+    BackHandler(enabled = state.isDebtBookVisible && !state.isDebtEditorVisible) {
+        viewModel.closeDebtBook()
     }
 
     Scaffold(
@@ -242,12 +242,9 @@ fun MoneyManagerApp(
                             haptics.tick()
                             viewModel.openRecurringManager()
                         },
-                        onOpenCalendarForDebts = {
+                        onOpenDebtBook = {
                             haptics.tick()
-                            state.allDebts.minByOrNull { it.date }?.date?.let {
-                                viewModel.selectCalendarDate(it)
-                            }
-                            viewModel.selectTab(MainTab.CALENDAR)
+                            viewModel.openDebtBook()
                         },
                         onLogTemplate = { template ->
                             haptics.heavyClick()
@@ -290,7 +287,11 @@ fun MoneyManagerApp(
                             haptics.tick()
                             viewModel.openEditDebt(it)
                         },
-                        onMarkDebtDone = deleteDebtWithUndo,
+                        onMarkDebtDone = markDebtDoneWithFeedback,
+                        onOpenDebtBook = {
+                            haptics.tick()
+                            viewModel.openDebtBook()
+                        },
                         onOpenRecurringManager = {
                             haptics.tick()
                             viewModel.openRecurringManager()
@@ -341,7 +342,9 @@ fun MoneyManagerApp(
                         currency = state.currency,
                         monthlyBudgetCents = state.monthlyBudgetCents,
                         expenseCount = state.allExpenses.size,
-                        debtCount = state.allDebts.size,
+                        debtCount = state.debtLedgerSummary.activeDebtCount,
+                        paidDebtCount = state.debtLedgerSummary.paidDebtCount,
+                        creditorCount = state.creditors.size,
                         allCategories = state.allCategories,
                         customCategories = state.customCategories,
                         categoryBudgetCount = state.categoryBudgets.size,
@@ -381,6 +384,10 @@ fun MoneyManagerApp(
                             scope.launch {
                                 snackbarHostState.showSnackbar("Category deleted; expenses moved to Other")
                             }
+                        },
+                        onOpenDebtBook = {
+                            haptics.tick()
+                            viewModel.openDebtBook()
                         },
                         onOpenCategoryBudgets = {
                             haptics.tick()
@@ -512,6 +519,41 @@ fun MoneyManagerApp(
                         .padding(end = 18.dp, bottom = 92.dp)
                 )
             }
+
+            if (state.isDebtBookVisible) {
+                DebtBookScreen(
+                    currency = state.currency,
+                    creditors = state.creditors,
+                    summary = state.debtLedgerSummary,
+                    onBack = {
+                        haptics.tick()
+                        viewModel.closeDebtBook()
+                    },
+                    onSaveCreditor = { editingId, name, phone, note, colorHex ->
+                        haptics.heavyClick()
+                        viewModel.saveCreditor(editingId, name, phone, note, colorHex) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (editingId == null) "Added creditor \"$name\"" else "Updated \"$name\""
+                                )
+                            }
+                        }
+                    },
+                    onDeleteCreditor = { creditorId ->
+                        haptics.click()
+                        viewModel.deleteCreditor(creditorId)
+                    },
+                    onAddDebt = { creditorId ->
+                        haptics.click()
+                        viewModel.openAddDebt(initialCreditorId = creditorId)
+                    },
+                    onEditDebt = { debt ->
+                        haptics.tick()
+                        viewModel.openEditDebt(debt)
+                    },
+                    onMarkDebtDone = markDebtDoneWithFeedback
+                )
+            }
         }
     }
 
@@ -598,15 +640,26 @@ fun MoneyManagerApp(
         DebtEditorSheet(
             editingDebt = state.editingDebt,
             initialDate = state.debtEditorInitialDate,
+            initialCreditorId = state.debtEditorInitialCreditorId,
             currency = state.currency,
-            onDismiss = viewModel::closeDebtEditor,
-            onSave = { title, amountCents, date, note ->
-                haptics.heavyClick()
-                viewModel.saveDebt(title, amountCents, date, note)
+            creditors = state.creditors,
+            onQuickCreateCreditor = { name, onCreated ->
+                haptics.click()
+                viewModel.saveCreditor(
+                    editingId = null,
+                    name = name,
+                    phone = "",
+                    note = "",
+                    colorHex = CategoryPalette.colorSwatches[7],
+                    onSaved = onCreated
+                )
             },
-            onMarkDone = { debt ->
-                deleteDebtWithUndo(debt)
-            }
+            onDismiss = viewModel::closeDebtEditor,
+            onSave = { title, amountCents, date, note, creditorId ->
+                haptics.heavyClick()
+                viewModel.saveDebt(title, amountCents, date, note, creditorId)
+            },
+            onMarkDone = markDebtDoneWithFeedback
         )
     }
 }

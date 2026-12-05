@@ -4,6 +4,7 @@ import com.xiaomi.moneymanager.data.ExpenseCategory
 import com.xiaomi.moneymanager.data.PaymentWallet
 import com.xiaomi.moneymanager.domain.BackupPreferences
 import com.xiaomi.moneymanager.domain.CategoryBudget
+import com.xiaomi.moneymanager.domain.Creditor
 import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.domain.ExpenseTemplate
@@ -93,7 +94,33 @@ class JsonBackupCodecTest {
                     amountCents = 500_000_00L,
                     date = LocalDate.of(2026, 11, 29),
                     note = "Lunch split",
-                    createdAtMillis = 1732800000500L
+                    createdAtMillis = 1732800000500L,
+                    creditorId = 5L,
+                    creditorName = "Minh",
+                    isPaid = false,
+                    paidAtMillis = null
+                ),
+                Debt(
+                    id = 10L,
+                    title = "Settled Coffee",
+                    amountCents = 50_000_00L,
+                    date = LocalDate.of(2026, 11, 25),
+                    note = "Paid",
+                    createdAtMillis = 1732700000500L,
+                    creditorId = 5L,
+                    creditorName = "Minh",
+                    isPaid = true,
+                    paidAtMillis = 1732800000900L
+                )
+            ),
+            creditors = listOf(
+                Creditor(
+                    id = 5L,
+                    name = "Minh",
+                    phone = "0901234567",
+                    note = "Friend",
+                    colorHex = 0xFFEF4444L,
+                    createdAtMillis = 1732600000000L
                 )
             )
         )
@@ -113,6 +140,7 @@ class JsonBackupCodecTest {
         assertEquals(payload.recurringRules, result.recurringRules)
         assertEquals(payload.templates, result.templates)
         assertEquals(payload.debts, result.debts)
+        assertEquals(payload.creditors, result.creditors)
     }
 
     @Test

@@ -18,7 +18,10 @@ import com.xiaomi.moneymanager.domain.CategoryCapacityWeights
 import com.xiaomi.moneymanager.domain.CategorySlice
 import com.xiaomi.moneymanager.domain.ChartBarPoint
 import com.xiaomi.moneymanager.domain.ChartRangePreset
+import com.xiaomi.moneymanager.domain.Creditor
 import com.xiaomi.moneymanager.domain.Debt
+import com.xiaomi.moneymanager.domain.DebtLedgerEngine
+import com.xiaomi.moneymanager.domain.DebtLedgerSummary
 import com.xiaomi.moneymanager.domain.DurationComparisonResult
 import com.xiaomi.moneymanager.domain.Expense
 import com.xiaomi.moneymanager.domain.ExpenseAnalytics
@@ -73,6 +76,8 @@ data class MoneyManagerUiState(
     val recurringRules: List<RecurringRule> = emptyList(),
     val templates: List<ExpenseTemplate> = emptyList(),
     val allDebts: List<Debt> = emptyList(),
+    val creditors: List<Creditor> = emptyList(),
+    val debtLedgerSummary: DebtLedgerSummary = DebtLedgerSummary(),
     val totalDebtCents: Long = 0L,
     val activeTab: MainTab = MainTab.OVERVIEW,
 
@@ -143,9 +148,11 @@ data class MoneyManagerUiState(
     val editorInitialDate: LocalDate = LocalDate.now(),
     val isCategoryBudgetsVisible: Boolean = false,
     val isRecurringManagerVisible: Boolean = false,
+    val isDebtBookVisible: Boolean = false,
     val isDebtEditorVisible: Boolean = false,
     val editingDebt: Debt? = null,
     val debtEditorInitialDate: LocalDate = LocalDate.now(),
+    val debtEditorInitialCreditorId: Long? = null,
     val pendingRestorePayload: MoneyBackupPayload? = null
 )
 
@@ -155,7 +162,8 @@ private data class FinanceBundle(
     val categoryBudgets: List<CategoryBudget>,
     val recurringRules: List<RecurringRule>,
     val templates: List<ExpenseTemplate>,
-    val debts: List<Debt>
+    val debts: List<Debt>,
+    val creditors: List<Creditor>
 )
 
 private data class FilterState(
@@ -176,9 +184,11 @@ private data class FilterState(
     val editorInitialDate: LocalDate = LocalDate.now(),
     val isCategoryBudgetsVisible: Boolean = false,
     val isRecurringManagerVisible: Boolean = false,
+    val isDebtBookVisible: Boolean = false,
     val isDebtEditorVisible: Boolean = false,
     val editingDebt: Debt? = null,
     val debtEditorInitialDate: LocalDate = LocalDate.now(),
+    val debtEditorInitialCreditorId: Long? = null,
     val pendingRestorePayload: MoneyBackupPayload? = null
 )
 
@@ -194,20 +204,22 @@ class MoneyManagerViewModel(
         combine(
             expenseRepository.observeAllExpenses(),
             financeRepository.observeCustomCategories(),
-            ::Pair
+            financeRepository.observeCreditors(),
+            ::Triple
         ),
         financeRepository.observeCategoryBudgets(),
         financeRepository.observeRecurringRules(),
         financeRepository.observeTemplates(),
         financeRepository.observeDebts()
-    ) { (expenses, customCategories), categoryBudgets, recurringRules, templates, debts ->
+    ) { (expenses, customCategories, creditors), categoryBudgets, recurringRules, templates, debts ->
         FinanceBundle(
             expenses = expenses,
             customCategories = customCategories,
             categoryBudgets = categoryBudgets,
             recurringRules = recurringRules,
             templates = templates,
-            debts = debts
+            debts = debts,
+            creditors = creditors
         )
     }
 
@@ -224,7 +236,10 @@ class MoneyManagerViewModel(
         val recurringRules = bundle.recurringRules
         val templates = bundle.templates
         val debts = bundle.debts
-        val totalDebtCents = debts.sumOf { it.amountCents }
+        val creditors = bundle.creditors
+        val activeDebts = debts.filter { !it.isPaid }
+        val debtLedgerSummary = DebtLedgerEngine.computeSummary(creditors, debts)
+        val totalDebtCents = debtLedgerSummary.totalActiveDebtCents
 
         // Overview calculations
         val overviewMonthExpenses = expenses.filter { YearMonth.from(it.date) == filters.overviewMonth }
@@ -298,12 +313,12 @@ class MoneyManagerViewModel(
             yearMonth = filters.calendarMonth
         )
         val selectedDateScheduledRules = calendarScheduledDates[filters.selectedCalendarDate].orEmpty()
-        val monthDebts = debts.filter { YearMonth.from(it.date) == filters.calendarMonth }
+        val monthDebts = activeDebts.filter { YearMonth.from(it.date) == filters.calendarMonth }
         val calendarDailyDebtTotals = monthDebts
             .groupBy { it.date }
             .mapValues { (_, list) -> list.sumOf { it.amountCents } }
         val calendarMonthDebtTotal = monthDebts.sumOf { it.amountCents }
-        val selectedDateDebts = debts.filter { it.date == filters.selectedCalendarDate }
+        val selectedDateDebts = activeDebts.filter { it.date == filters.selectedCalendarDate }
 
         // Charts calculations
         val chartExpenses = ExpenseAnalytics.filterByDuration(expenses, filters.chartDuration)
@@ -350,6 +365,8 @@ class MoneyManagerViewModel(
             recurringRules = recurringRules,
             templates = templates,
             allDebts = debts,
+            creditors = creditors,
+            debtLedgerSummary = debtLedgerSummary,
             totalDebtCents = totalDebtCents,
             activeTab = filters.activeTab,
             overviewMonth = filters.overviewMonth,
@@ -394,9 +411,11 @@ class MoneyManagerViewModel(
             editorInitialDate = filters.editorInitialDate,
             isCategoryBudgetsVisible = filters.isCategoryBudgetsVisible,
             isRecurringManagerVisible = filters.isRecurringManagerVisible,
+            isDebtBookVisible = filters.isDebtBookVisible,
             isDebtEditorVisible = filters.isDebtEditorVisible,
             editingDebt = filters.editingDebt,
             debtEditorInitialDate = filters.debtEditorInitialDate,
+            debtEditorInitialCreditorId = filters.debtEditorInitialCreditorId,
             pendingRestorePayload = filters.pendingRestorePayload
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -728,9 +747,48 @@ class MoneyManagerViewModel(
         }
     }
 
-    // --- Day-by-Day Debts ---
+    // --- Debt Book, Creditors & Day-by-Day Debts ---
 
-    fun openAddDebt(initialDate: LocalDate? = null) {
+    fun openDebtBook() {
+        filterState.update { it.copy(isDebtBookVisible = true) }
+    }
+
+    fun closeDebtBook() {
+        filterState.update { it.copy(isDebtBookVisible = false) }
+    }
+
+    fun saveCreditor(
+        editingId: Long?,
+        name: String,
+        phone: String,
+        note: String,
+        colorHex: Long,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) return
+        val existing = editingId?.let { id -> uiState.value.creditors.firstOrNull { it.id == id } }
+        val creditor = Creditor(
+            id = existing?.id ?: 0L,
+            name = trimmedName,
+            phone = phone.trim(),
+            note = note.trim(),
+            colorHex = colorHex,
+            createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            val savedId = financeRepository.saveCreditor(creditor)
+            onSaved(savedId)
+        }
+    }
+
+    fun deleteCreditor(creditorId: Long) {
+        viewModelScope.launch {
+            financeRepository.deleteCreditor(creditorId)
+        }
+    }
+
+    fun openAddDebt(initialDate: LocalDate? = null, initialCreditorId: Long? = null) {
         val state = filterState.value
         val resolvedDate = initialDate ?: when (state.activeTab) {
             MainTab.CALENDAR -> state.selectedCalendarDate
@@ -740,40 +798,64 @@ class MoneyManagerViewModel(
             it.copy(
                 isDebtEditorVisible = true,
                 editingDebt = null,
-                debtEditorInitialDate = resolvedDate
+                debtEditorInitialDate = resolvedDate,
+                debtEditorInitialCreditorId = initialCreditorId
             )
         }
     }
 
     fun openEditDebt(debt: Debt) {
+        // Paid (Done) debts are saved to immutable History and cannot be edited.
+        if (debt.isPaid) return
         filterState.update {
             it.copy(
                 isDebtEditorVisible = true,
                 editingDebt = debt,
-                debtEditorInitialDate = debt.date
+                debtEditorInitialDate = debt.date,
+                debtEditorInitialCreditorId = debt.creditorId
             )
         }
     }
 
     fun closeDebtEditor() {
-        filterState.update { it.copy(isDebtEditorVisible = false, editingDebt = null) }
+        filterState.update {
+            it.copy(
+                isDebtEditorVisible = false,
+                editingDebt = null,
+                debtEditorInitialCreditorId = null
+            )
+        }
     }
 
     fun saveDebt(
         title: String,
         amountCents: Long,
         date: LocalDate,
-        note: String
+        note: String,
+        creditorId: Long?
     ) {
         val existing = filterState.value.editingDebt
-        val resolvedTitle = title.trim().ifEmpty { "Debt" }
+        if (existing?.isPaid == true) {
+            closeDebtEditor()
+            return
+        }
+        val creditorName = creditorId?.let { id ->
+            uiState.value.creditors.firstOrNull { it.id == id }?.name
+        }.orEmpty()
+        val resolvedTitle = title.trim().ifEmpty {
+            if (creditorName.isNotEmpty()) "Debt - $creditorName" else "Debt"
+        }
         val debt = Debt(
             id = existing?.id ?: 0L,
             title = resolvedTitle,
             amountCents = amountCents,
             date = date,
             note = note.trim(),
-            createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis()
+            createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
+            creditorId = creditorId,
+            creditorName = creditorName,
+            isPaid = false,
+            paidAtMillis = null
         )
         viewModelScope.launch {
             financeRepository.saveDebt(debt)
@@ -781,18 +863,26 @@ class MoneyManagerViewModel(
         closeDebtEditor()
     }
 
-    fun deleteDebt(debt: Debt) {
+    fun markDebtDone(debt: Debt, onMarked: () -> Unit = {}) {
+        if (debt.isPaid) return
         viewModelScope.launch {
-            financeRepository.deleteDebt(debt.id)
+            val changed = financeRepository.markDebtPaid(debt.id)
+            if (changed) {
+                onMarked()
+            }
         }
         if (filterState.value.editingDebt?.id == debt.id) {
             closeDebtEditor()
         }
     }
 
-    fun restoreDebt(debt: Debt) {
+    fun deleteDebt(debt: Debt) {
+        if (debt.isPaid) return
         viewModelScope.launch {
-            financeRepository.restoreDebt(debt)
+            financeRepository.deleteDebt(debt.id)
+        }
+        if (filterState.value.editingDebt?.id == debt.id) {
+            closeDebtEditor()
         }
     }
 
