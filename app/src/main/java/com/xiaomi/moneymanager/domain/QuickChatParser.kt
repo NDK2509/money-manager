@@ -128,7 +128,8 @@ object QuickChatParser {
         today: LocalDate,
         currency: CurrencyConfig,
         categories: List<ExpenseCategory>,
-        creditors: List<Creditor>
+        creditors: List<Creditor>,
+        installedPaymentApps: List<PaymentAppTarget> = emptyList()
     ): String {
         val customCategories = categories.filter { !it.isBuiltIn }
         val builtInCategories = categories.filter { it.isBuiltIn }
@@ -143,6 +144,11 @@ object QuickChatParser {
         }.trimEnd()
 
         val walletIds = PaymentWallet.entries.joinToString(", ") { "${it.id}(${it.displayName})" }
+        val paymentAppsSummary = if (installedPaymentApps.isNotEmpty()) {
+            "Installed Payment Apps: ${installedPaymentApps.joinToString(", ") { "${it.id}(${it.displayName})" }}"
+        } else {
+            "Known Payment Apps: ${PaymentAppCatalog.knownApps.take(12).joinToString(", ") { "${it.id}(${it.displayName})" }}"
+        }
         val creditorNames = creditors.take(15).joinToString(", ") { it.name }.ifBlank { "none" }
         val pendingBlock = if (pendingDraft != null && pendingDraft.hasAnyField) {
             "Pending draft from earlier turn: " +
@@ -151,6 +157,7 @@ object QuickChatParser {
                 "amountMajor=${pendingDraft.amountCents?.let { it / 100.0 } ?: "null"}, " +
                 "categoryId=${pendingDraft.categoryId ?: "null"}, " +
                 "walletId=${pendingDraft.walletId ?: "null"}, " +
+                "paymentApp=${pendingDraft.paymentAppId ?: "null"}, " +
                 "date=${pendingDraft.date ?: "null"}, " +
                 "debtDirection=${pendingDraft.debtDirection?.id ?: "null"}, " +
                 "personName=${pendingDraft.personName ?: "null"}"
@@ -165,19 +172,24 @@ object QuickChatParser {
             appendLine("Available Categories (pick one exact id):")
             appendLine(categoryBlock)
             appendLine("Wallets: $walletIds")
+            appendLine(paymentAppsSummary)
             appendLine("Known Debt Book people: $creditorNames")
             appendLine(pendingBlock)
             appendLine("Rules:")
-            appendLine("1) Output ONLY valid flat JSON with keys: recordType, title, amountMajor, categoryId, categoryHint, walletId, date, debtDirection, personName, note, missingQuestion.")
+            appendLine("1) Output ONLY valid flat JSON with keys: recordType, title, amountMajor, categoryId, categoryHint, walletId, paymentApp, isPaymentAction, date, debtDirection, personName, note, missingQuestion.")
             appendLine("2) recordType is \"expense\", \"debt\", or null.")
             appendLine("3) amountMajor is a positive number in major units (e.g. 55k -> 55000, 1.5m -> 1500000, \$12.5 -> 12.5) or null.")
             appendLine("4) categoryId MUST be one exact id from Available Categories. Prefer a matching custom category when specific. Never return \"other\" if a specific category fits (e.g. clothing/apparel/shoes -> shopping, meals/coffee -> food, rides/fuel -> transport). Always put an internal-only 1-2 word English topic in categoryHint (e.g. \"clothes\", \"coffee\", \"laundry\") for category matching.")
-            appendLine("5) NEVER translate title, note, or personName. Preserve the user's exact original language and meaning verbatim (only remove amount/date/wallet tokens and capitalize the first letter). Set note to null unless the user wrote extra detail beyond the title. debtDirection is \"i_owe\" or \"owed_to_me\" or null.")
-            appendLine("6) Use YYYY-MM-DD for date or null if unspecified.")
-            appendLine("7) If required info is missing (amount or description/person), ask a short follow-up question in the SAME language as the user message in missingQuestion, otherwise null.")
+            appendLine("5) Clean title (KEEP original language — NEVER translate): Extract ONLY the concise core item, product, service, or merchant name with first letter capitalized. Strip ALL action/payment/purchase filler verbs (such as pay, transfer, buy, spend, add, log, and their equivalents in the user's language), amounts, dates, wallets, payment app names, and dangling prepositions.")
+            appendLine("6) Clean note (KEEP original language — NEVER translate): NEVER copy or repeat the full user message, amount, or title into note. Put ONLY brief extra context not already captured in title/amount (such as the payment method when a bank/e-wallet app was named, e.g. \"Paid via Techcombank\" in the user's original language). If there is no extra detail beyond title and amount, set note to null.")
+            appendLine("7) debtDirection is \"i_owe\" or \"owed_to_me\" or null. Use YYYY-MM-DD for date or null if unspecified.")
+            appendLine("8) If required info is missing (amount or description/person), ask a short follow-up question in the SAME language as the user message in missingQuestion, otherwise null.")
+            appendLine("9) isPaymentAction: true whenever the user's message mentions paying, transferring money, checking out, or settling a payment (in ANY language, even when NO bank/e-wallet is named!), else false. paymentApp: exact id or name of bank/e-wallet explicitly named in the message (e.g. \"vcb\", \"techcombank\", \"momo\"), or null — NEVER guess or pick a default paymentApp. walletId: set to \"bank_card\" for bank apps, \"e_wallet\" for e-wallets, \"cash\" ONLY if the user explicitly wrote cash, otherwise null.")
             appendLine("Examples:")
-            appendLine("Input: \"Bought shirt and pants 100k\" -> {\"recordType\":\"expense\",\"title\":\"Bought shirt and pants\",\"amountMajor\":100000,\"categoryId\":\"shopping\",\"categoryHint\":\"clothes\",\"walletId\":\"cash\",\"date\":null,\"debtDirection\":null,\"personName\":null,\"note\":null,\"missingQuestion\":null}")
-            appendLine("Input: \"Owe Alex 200k\" -> {\"recordType\":\"debt\",\"title\":null,\"amountMajor\":200000,\"categoryId\":null,\"categoryHint\":null,\"walletId\":null,\"date\":null,\"debtDirection\":\"i_owe\",\"personName\":\"Alex\",\"note\":null,\"missingQuestion\":null}")
+            appendLine("Input: \"Pay 26k to buy sausage\" -> {\"recordType\":\"expense\",\"title\":\"Sausage\",\"amountMajor\":26000,\"categoryId\":\"food\",\"categoryHint\":\"sausage\",\"walletId\":null,\"paymentApp\":null,\"isPaymentAction\":true,\"date\":null,\"debtDirection\":null,\"personName\":null,\"note\":null,\"missingQuestion\":null}")
+            appendLine("Input: \"Pay 26k to buy sausage via Techcombank\" -> {\"recordType\":\"expense\",\"title\":\"Sausage\",\"amountMajor\":26000,\"categoryId\":\"food\",\"categoryHint\":\"sausage\",\"walletId\":\"bank_card\",\"paymentApp\":\"techcombank\",\"isPaymentAction\":true,\"date\":null,\"debtDirection\":null,\"personName\":null,\"note\":\"Paid via Techcombank\",\"missingQuestion\":null}")
+            appendLine("Input: \"Bought shirt and pants 100k\" -> {\"recordType\":\"expense\",\"title\":\"Shirt and pants\",\"amountMajor\":100000,\"categoryId\":\"shopping\",\"categoryHint\":\"clothes\",\"walletId\":\"cash\",\"paymentApp\":null,\"isPaymentAction\":false,\"date\":null,\"debtDirection\":null,\"personName\":null,\"note\":null,\"missingQuestion\":null}")
+            appendLine("Input: \"Owe Alex 200k for lunch\" -> {\"recordType\":\"debt\",\"title\":\"Lunch\",\"amountMajor\":200000,\"categoryId\":null,\"categoryHint\":null,\"walletId\":null,\"paymentApp\":null,\"isPaymentAction\":false,\"date\":null,\"debtDirection\":\"i_owe\",\"personName\":\"Alex\",\"note\":null,\"missingQuestion\":null}")
             append("User message: \"\"\"")
             append(userMessage.replace("\"\"\"", "'"))
             append("\"\"\"")
@@ -187,7 +199,8 @@ object QuickChatParser {
     fun parseAiJsonResponse(
         rawText: String,
         today: LocalDate,
-        categories: List<ExpenseCategory>
+        categories: List<ExpenseCategory>,
+        installedPaymentApps: List<PaymentAppTarget> = emptyList()
     ): QuickChatParseOutcome? {
         val jsonFields = extractFlatJsonFields(rawText) ?: return null
         if (jsonFields.isEmpty()) return null
@@ -202,20 +215,39 @@ object QuickChatParser {
         val amountCents = (jsonFields["amountMajor"] ?: jsonFields["amount"])
             ?.let(::parsePositiveMajorStringToCents)
 
-        val title = jsonFields["title"]?.trim()
+        val rawTitle = jsonFields["title"]?.trim()
             ?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
-            ?.let(::capitalizeFirstLetter)
         val personName = (jsonFields["personName"] ?: jsonFields["person"] ?: jsonFields["creditor"])
             ?.trim()
             ?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
             ?.let(::capitalizeWords)
-        val note = jsonFields["note"]?.trim()
+        val rawNote = jsonFields["note"]?.trim()
             ?.takeIf { !it.equals("null", true) }
             ?.let(::capitalizeFirstLetter)
             .orEmpty()
         val missingQuestion = jsonFields["missingQuestion"]?.trim()
             ?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
             ?.let(::capitalizeFirstLetter)
+
+        val rawApp = (jsonFields["paymentApp"] ?: jsonFields["bankApp"] ?: jsonFields["appName"] ?: jsonFields["bank"])
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("null", true) }
+        val resolvedApp = PaymentAppCatalog.resolvePaymentApp(rawApp, null, installedPaymentApps)
+        val resolvedAppId = resolvedApp?.id ?: rawApp
+
+        val title = rawTitle?.let {
+            sanitizeTitle(
+                rawTitle = it,
+                detectedPaymentAppId = resolvedAppId,
+                personName = personName,
+                stripAmounts = true
+            ) ?: capitalizeFirstLetter(it)
+        }
+        val note = if (rawNote.isNotEmpty() && title != null && normalizeFolded(rawNote) == normalizeFolded(title)) {
+            ""
+        } else {
+            rawNote
+        }
 
         val rawCat = (jsonFields["categoryId"] ?: jsonFields["category"])?.trim()
         val categoryHint = (jsonFields["categoryHint"] ?: jsonFields["topic"])?.trim()
@@ -231,8 +263,16 @@ object QuickChatParser {
             )
         }
 
+        val rawShouldOpen = (
+            jsonFields["isPaymentAction"]
+                ?: jsonFields["shouldOpenPaymentApp"]
+                ?: jsonFields["openPaymentApp"]
+                ?: jsonFields["openApp"]
+            )?.trim()
+        val aiIsPaymentAction = rawShouldOpen.equals("true", ignoreCase = true)
+
         val rawWallet = (jsonFields["walletId"] ?: jsonFields["wallet"])?.trim().orEmpty()
-        val matchedWalletId = matchWalletAlias(rawWallet)
+        val matchedWalletId = matchWalletAlias(rawWallet) ?: resolvedApp?.walletId
 
         val parsedDate = jsonFields["date"]?.trim()?.let { dateStr ->
             runCatching { LocalDate.parse(dateStr) }.getOrNull()
@@ -253,7 +293,9 @@ object QuickChatParser {
             date = parsedDate,
             note = note,
             debtDirection = debtDirection,
-            personName = personName
+            personName = personName,
+            paymentAppId = resolvedAppId,
+            shouldOpenPaymentApp = aiIsPaymentAction
         )
         return QuickChatParseOutcome(
             draft = draft,
@@ -268,7 +310,8 @@ object QuickChatParser {
         today: LocalDate,
         currency: CurrencyConfig,
         categories: List<ExpenseCategory>,
-        creditors: List<Creditor>
+        creditors: List<Creditor>,
+        installedPaymentApps: List<PaymentAppTarget> = emptyList()
     ): QuickChatDraft {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return QuickChatDraft()
@@ -276,7 +319,10 @@ object QuickChatParser {
         val normalized = normalizeFolded(trimmed)
         val parsedDate = extractDate(trimmed, normalized, today)
         val parsedAmount = extractAmountCents(trimmed, currency)
-        val parsedWalletId = matchWalletFromText(normalized)
+        val detectedPaymentApp = PaymentAppCatalog.resolvePaymentApp(null, trimmed, installedPaymentApps)
+        val parsedWalletId = matchWalletFromText(normalized) ?: detectedPaymentApp?.walletId
+        val wantsOpenPaymentApp = hasLocalPaymentActionIntent(normalized) &&
+            (detectedPaymentApp != null || parsedWalletId != PaymentWallet.CASH.id)
 
         val debtParse = extractDebtInfo(trimmed, normalized, creditors)
         val hasDebtSignal = debtParse != null
@@ -320,7 +366,8 @@ object QuickChatParser {
             original = trimmed,
             kind = resolvedKind,
             personName = personName,
-            hasExplicitAmount = parsedAmount != null
+            hasExplicitAmount = parsedAmount != null,
+            detectedPaymentAppId = detectedPaymentApp?.id
         )
 
         val inferredKind = resolvedKind ?: if (
@@ -331,6 +378,12 @@ object QuickChatParser {
             null
         }
 
+        val fallbackNote = if (detectedPaymentApp != null && wantsOpenPaymentApp) {
+            "Paid via ${detectedPaymentApp.displayName}"
+        } else {
+            ""
+        }
+
         return QuickChatDraft(
             kind = inferredKind,
             title = title,
@@ -338,13 +391,15 @@ object QuickChatParser {
             categoryId = matchedCategoryId,
             walletId = parsedWalletId,
             date = parsedDate,
-            note = "",
+            note = fallbackNote,
             debtDirection = if (inferredKind == QuickChatRecordKind.DEBT) {
                 debtDirection ?: if (hasDebtSignal) DebtDirection.I_OWE else null
             } else {
                 null
             },
-            personName = personName
+            personName = personName,
+            paymentAppId = detectedPaymentApp?.id,
+            shouldOpenPaymentApp = wantsOpenPaymentApp
         )
     }
 
@@ -353,7 +408,8 @@ object QuickChatParser {
         fallbackDraft: QuickChatDraft,
         pendingDraft: QuickChatDraft?,
         categories: List<ExpenseCategory> = ExpenseCategory.entries,
-        originalUserMessage: String = ""
+        originalUserMessage: String = "",
+        installedPaymentApps: List<PaymentAppTarget> = emptyList()
     ): QuickChatParseOutcome {
         val ai = aiOutcome?.draft
         val mergedKind = when {
@@ -364,7 +420,38 @@ object QuickChatParser {
         }
         val mergedAmount = fallbackDraft.amountCents ?: ai?.amountCents ?: pendingDraft?.amountCents
         val mergedDate = fallbackDraft.date ?: ai?.date ?: pendingDraft?.date
-        val mergedWallet = fallbackDraft.walletId ?: ai?.walletId ?: pendingDraft?.walletId
+
+        val userExplicitlySaidCash = fallbackDraft.walletId == PaymentWallet.CASH.id
+        val aiCandidateApp = ai?.paymentAppId?.let {
+            PaymentAppCatalog.resolvePaymentApp(it, null, installedPaymentApps)
+        }
+        val aiAppWasHallucinated = !ai?.paymentAppId.isNullOrBlank() &&
+            originalUserMessage.isNotBlank() &&
+            !PaymentAppCatalog.isMentionedInText(ai?.paymentAppId, aiCandidateApp, originalUserMessage)
+        val trustedAiPaymentAppId = if (aiAppWasHallucinated) null else ai?.paymentAppId
+        val mergedPaymentAppRaw = trustedAiPaymentAppId ?: fallbackDraft.paymentAppId ?: pendingDraft?.paymentAppId
+        val resolvedMergedApp = PaymentAppCatalog.resolvePaymentApp(
+            rawAppName = mergedPaymentAppRaw,
+            text = originalUserMessage,
+            installedApps = installedPaymentApps
+        )
+        val mergedPaymentAppId = resolvedMergedApp?.id ?: mergedPaymentAppRaw
+        val mergedShouldOpen = (
+            ai?.shouldOpenPaymentApp == true ||
+                fallbackDraft.shouldOpenPaymentApp ||
+                pendingDraft?.shouldOpenPaymentApp == true
+            ) && (mergedPaymentAppId != null || !userExplicitlySaidCash)
+
+        val trustedAiWalletId = when {
+            aiAppWasHallucinated && ai?.walletId == aiCandidateApp?.walletId -> null
+            mergedShouldOpen && mergedPaymentAppId == null && !userExplicitlySaidCash &&
+                ai?.walletId == PaymentWallet.CASH.id -> null
+            else -> ai?.walletId
+        }
+        val mergedWallet = fallbackDraft.walletId
+            ?: trustedAiWalletId
+            ?: pendingDraft?.walletId
+            ?: resolvedMergedApp?.walletId
         val mergedPerson = if (mergedKind == QuickChatRecordKind.DEBT) {
             (fallbackDraft.personName ?: ai?.personName ?: pendingDraft?.personName)
                 ?.let(::capitalizeWords)
@@ -388,11 +475,21 @@ object QuickChatParser {
         }?.let(::capitalizeFirstLetter)
 
         val safeAiNote = ai?.note?.takeIf {
-            it.isNotBlank() && !isLikelyTranslatedText(it, originalUserMessage)
+            it.isNotBlank() &&
+                !isLikelyTranslatedText(it, originalUserMessage) &&
+                !isRedundantNote(it, mergedTitle, originalUserMessage, mergedAmount) &&
+                (!aiAppWasHallucinated || !PaymentAppCatalog.isMentionedInText(ai.paymentAppId, aiCandidateApp, it))
+        }
+        val baseNote = safeAiNote ?: fallbackDraft.note.takeIf { it.isNotBlank() } ?: if (
+            mergedShouldOpen && resolvedMergedApp != null
+        ) {
+            "Paid via ${resolvedMergedApp.displayName}"
+        } else {
+            null
         }
         val mergedNote = listOfNotNull(
             pendingDraft?.note?.takeIf { it.isNotBlank() },
-            (safeAiNote ?: fallbackDraft.note.takeIf { it.isNotBlank() })
+            baseNote
         ).distinct().joinToString(" · ").let { if (it.isBlank()) "" else capitalizeFirstLetter(it) }
 
         val mergedCategory = if (mergedKind == QuickChatRecordKind.DEBT) {
@@ -426,7 +523,9 @@ object QuickChatParser {
             date = mergedDate,
             note = mergedNote,
             debtDirection = mergedDirection,
-            personName = mergedPerson
+            personName = mergedPerson,
+            paymentAppId = mergedPaymentAppId,
+            shouldOpenPaymentApp = mergedShouldOpen
         )
 
         return QuickChatParseOutcome(
@@ -769,17 +868,38 @@ object QuickChatParser {
         }
     }
 
+    private fun hasLocalPaymentActionIntent(normalized: String): Boolean =
+        Regex("\\b(pay|paying|payment|paid|transfer|checkout|open|launch|scan)\\b")
+            .containsMatchIn(normalized)
+
     private fun extractCleanTitle(
         original: String,
         kind: QuickChatRecordKind?,
         personName: String?,
-        hasExplicitAmount: Boolean
+        hasExplicitAmount: Boolean,
+        detectedPaymentAppId: String? = null
     ): String? {
         if (kind == QuickChatRecordKind.DEBT) {
             return null
         }
+        return sanitizeTitle(
+            rawTitle = original,
+            detectedPaymentAppId = detectedPaymentAppId,
+            personName = personName,
+            stripAmounts = hasExplicitAmount
+        )
+    }
 
-        var working = original.trim()
+    private fun sanitizeTitle(
+        rawTitle: String,
+        detectedPaymentAppId: String?,
+        personName: String?,
+        stripAmounts: Boolean
+    ): String? {
+        var working = rawTitle.trim()
+        if (detectedPaymentAppId != null) {
+            working = PaymentAppCatalog.stripPaymentAppTokens(working, detectedPaymentAppId)
+        }
         working = dateFullRegex.replace(working, " ")
         working = dateShortRegex.replace(working, " ")
         working = working.replace(Regex("(?i)\\b(today|yesterday|tomorrow|on)\\b"), " ")
@@ -791,20 +911,33 @@ object QuickChatParser {
             Regex("(?i)\\b(?:e-wallet|ewallet|paypal|apple\\s*pay|google\\s*pay|credit\\s*card|bank\\s*card|bank\\s*transfer|debit\\s*card|cash)\\b"),
             " "
         )
-        if (hasExplicitAmount) {
+        if (stripAmounts) {
             working = suffixAmountRegex.replace(working, " ")
             working = prefixCurrencyRegex.replace(working, " ")
             working = standaloneNumberRegex.replace(working, " ")
         }
-        val stripped = working
+
+        var candidate = working
             .replace(Regex("\\s+"), " ")
             .trim(' ', ',', '.', '-', ':', ';')
-        val withoutVerbPrefix = stripped.replace(
-            Regex("(?i)^(?:add|log|spent|paid|bought)\\s+"),
-            ""
-        ).trim()
 
-        val candidate = withoutVerbPrefix.ifBlank { stripped }
+        val leadingVerbRegex = Regex(
+            "(?i)^(?:add|log|spent|spend|paid|pay|paying|payment|transfer|transferred|bought|buy|purchased|purchase|to\\s+buy|to\\s+pay|for|to)\\s+"
+        )
+        repeat(3) {
+            val next = leadingVerbRegex.replace(candidate, "").trim()
+            if (next == candidate) return@repeat
+            candidate = next
+        }
+
+        val trailingPrepRegex = Regex("(?i)\\s+(?:via|with|by|for|to|from|at|on|in|using|through)$")
+        repeat(2) {
+            val next = trailingPrepRegex.replace(candidate, "").trim()
+            if (next == candidate) return@repeat
+            candidate = next
+        }
+
+        candidate = candidate.trim(' ', ',', '.', '-', ':', ';')
         if (candidate.isBlank() || candidate.length < 2) return null
         if (candidate.all { !it.isLetter() }) return null
         val foldedCandidate = normalizeFolded(candidate)
@@ -825,6 +958,36 @@ object QuickChatParser {
         val origTokens = normalizeFolded(cleanOrig).split(Regex("\\s+")).filter { it.length >= 2 }.toSet()
         val candTokens = normalizeFolded(cleanCand).split(Regex("\\s+")).filter { it.length >= 2 }.toSet()
         return origTokens.intersect(candTokens).isEmpty()
+    }
+
+    private fun isRedundantNote(
+        candidateNote: String,
+        title: String?,
+        originalMessage: String,
+        amountCents: Long?
+    ): Boolean {
+        val foldedNote = normalizeFolded(candidateNote)
+        if (foldedNote.isEmpty()) return true
+
+        val foldedTitle = title?.let(::normalizeFolded).orEmpty()
+        if (foldedTitle.isNotEmpty() && foldedNote == foldedTitle) return true
+
+        val foldedOrig = normalizeFolded(originalMessage)
+        if (foldedOrig.isNotEmpty()) {
+            if (foldedNote == foldedOrig || foldedNote.contains(foldedOrig)) return true
+            val origTokens = foldedOrig.split(Regex("\\s+")).filter { it.length >= 2 }.toSet()
+            val noteTokens = foldedNote.split(Regex("\\s+")).filter { it.length >= 2 }.toSet()
+            if (origTokens.size >= 3 && noteTokens.intersect(origTokens).size * 4 >= origTokens.size * 3) {
+                return true
+            }
+        }
+
+        if (amountCents != null && amountCents > 0L && foldedTitle.isNotEmpty()) {
+            if (foldedNote.contains(foldedTitle) && extractAmountCents(candidateNote, CurrencyConfig.VND) != null) {
+                return true
+            }
+        }
+        return false
     }
 
     internal fun capitalizeFirstLetter(text: String): String {
@@ -882,6 +1045,20 @@ object QuickChatParser {
                         'n' -> sb.append('\n')
                         'r' -> sb.append('\r')
                         't' -> sb.append('\t')
+                        'u' -> {
+                            if (idx + 4 <= len) {
+                                val hex = json.substring(idx, idx + 4)
+                                val codePoint = hex.toIntOrNull(16)
+                                if (codePoint != null) {
+                                    sb.append(codePoint.toChar())
+                                    idx += 4
+                                } else {
+                                    sb.append('u')
+                                }
+                            } else {
+                                sb.append('u')
+                            }
+                        }
                         else -> sb.append(esc)
                     }
                 } else if (c == '"') {

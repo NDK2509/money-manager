@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.xiaomi.moneymanager.ai.AiCoreDownloadEvent
 import com.xiaomi.moneymanager.ai.AiCoreQuickChatService
+import com.xiaomi.moneymanager.ai.PaymentAppLauncher
 import com.xiaomi.moneymanager.data.CategoryPalette
 import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.ExpenseCategory
@@ -37,6 +38,8 @@ import com.xiaomi.moneymanager.domain.MoneyBackupPayload
 import com.xiaomi.moneymanager.domain.MonthTotal
 import com.xiaomi.moneymanager.domain.MonthlyCalendarStats
 import com.xiaomi.moneymanager.domain.MonthlyDuration
+import com.xiaomi.moneymanager.domain.PaymentAppCatalog
+import com.xiaomi.moneymanager.domain.PaymentAppTarget
 import com.xiaomi.moneymanager.domain.QuickChatActionRecord
 import com.xiaomi.moneymanager.domain.QuickChatDraft
 import com.xiaomi.moneymanager.domain.QuickChatMessage
@@ -51,9 +54,12 @@ import com.xiaomi.moneymanager.domain.SpendingInsight
 import com.xiaomi.moneymanager.domain.UpcomingBill
 import com.xiaomi.moneymanager.domain.WalletSlice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -229,11 +235,17 @@ class MoneyManagerViewModel(
     private val expenseRepository: ExpenseRepository,
     private val financeRepository: FinanceRepository,
     private val preferencesRepository: UserPreferencesRepository,
-    private val aiQuickChatService: AiCoreQuickChatService? = null
+    private val aiQuickChatService: AiCoreQuickChatService? = null,
+    private val paymentAppLauncher: PaymentAppLauncher? = null
 ) : ViewModel() {
 
     private val filterState = MutableStateFlow(FilterState())
     private val quickChatState = MutableStateFlow(QuickChatSessionState())
+    private val _paymentAppLaunchEvents = MutableSharedFlow<PaymentAppTarget>(extraBufferCapacity = 1)
+    val paymentAppLaunchEvents: SharedFlow<PaymentAppTarget> = _paymentAppLaunchEvents.asSharedFlow()
+
+    @Volatile
+    private var installedPaymentApps: List<PaymentAppTarget> = emptyList()
 
     private val financeBundleFlow = combine(
         combine(
@@ -1102,6 +1114,18 @@ class MoneyManagerViewModel(
             state.copy(isVisible = true, messages = seededMessages)
         }
         refreshAiCoreAvailability()
+        refreshInstalledPaymentApps()
+    }
+
+    private fun refreshInstalledPaymentApps() {
+        val launcher = paymentAppLauncher ?: return
+        viewModelScope.launch {
+            installedPaymentApps = launcher.discoverInstalledPaymentApps()
+        }
+    }
+
+    fun openPaymentApp(target: PaymentAppTarget) {
+        _paymentAppLaunchEvents.tryEmit(target)
     }
 
     fun closeQuickChat() {
@@ -1209,6 +1233,9 @@ class MoneyManagerViewModel(
         }
 
         viewModelScope.launch {
+            val knownApps = installedPaymentApps.ifEmpty {
+                paymentAppLauncher?.discoverInstalledPaymentApps()?.also { installedPaymentApps = it }.orEmpty()
+            }
             val defaultDate = when (snapshot.activeTab) {
                 MainTab.CALENDAR -> snapshot.selectedCalendarDate
                 else -> LocalDate.now()
@@ -1219,7 +1246,8 @@ class MoneyManagerViewModel(
                 today = defaultDate,
                 currency = snapshot.currency,
                 categories = snapshot.allCategories,
-                creditors = snapshot.creditors
+                creditors = snapshot.creditors,
+                installedPaymentApps = knownApps
             )
             val aiOutcome = if (
                 aiQuickChatService != null &&
@@ -1232,7 +1260,8 @@ class MoneyManagerViewModel(
                     today = defaultDate,
                     currency = snapshot.currency,
                     categories = snapshot.allCategories,
-                    creditors = snapshot.creditors
+                    creditors = snapshot.creditors,
+                    installedPaymentApps = knownApps
                 ).also { outcome ->
                     if (outcome != null && currentSession.availability != AiCoreAvailability.AVAILABLE) {
                         quickChatState.update { it.copy(availability = AiCoreAvailability.AVAILABLE) }
@@ -1247,7 +1276,8 @@ class MoneyManagerViewModel(
                 fallbackDraft = fallbackDraft,
                 pendingDraft = currentSession.pendingDraft,
                 categories = snapshot.allCategories,
-                originalUserMessage = trimmed
+                originalUserMessage = trimmed,
+                installedPaymentApps = knownApps
             )
             val draft = merged.draft
 
@@ -1270,6 +1300,23 @@ class MoneyManagerViewModel(
 
             val resolvedDate = draft.date ?: defaultDate
             val amountCents = draft.amountCents ?: 0L
+            val resolvedPaymentApp = draft.paymentAppId?.let { appId ->
+                PaymentAppCatalog.resolvePaymentApp(appId, trimmed, knownApps)
+                    ?.let { target -> paymentAppLauncher?.resolveForLaunch(target) ?: target }
+            }
+            val paymentAppChoices = if (draft.shouldOpenPaymentApp && resolvedPaymentApp == null) {
+                knownApps.ifEmpty { PaymentAppCatalog.defaultQuickChoices() }
+            } else {
+                emptyList()
+            }
+            val paymentAppSuffix = when {
+                !draft.shouldOpenPaymentApp -> ""
+                resolvedPaymentApp == null && paymentAppChoices.isNotEmpty() ->
+                    " Choose a bank or wallet below to pay:"
+                resolvedPaymentApp == null -> ""
+                resolvedPaymentApp.isInstalled -> " Opening ${resolvedPaymentApp.displayName}…"
+                else -> " (${resolvedPaymentApp.displayName} is not installed on this device.)"
+            }
 
             when (draft.kind) {
                 QuickChatRecordKind.EXPENSE -> {
@@ -1289,7 +1336,7 @@ class MoneyManagerViewModel(
                     val savedId = expenseRepository.saveExpense(newExpense)
                     val persistedExpense = newExpense.copy(id = savedId)
                     val formattedAmt = MoneyFormatter.format(amountCents, snapshot.currency)
-                    val replyText = "Added expense \"$title\" · $formattedAmt (${category.displayName} · ${wallet.displayName})."
+                    val replyText = "Added expense \"$title\" · $formattedAmt (${category.displayName} · ${wallet.displayName}).$paymentAppSuffix"
                     quickChatState.update {
                         it.copy(
                             messages = it.messages + QuickChatMessage(
@@ -1297,13 +1344,18 @@ class MoneyManagerViewModel(
                                 text = replyText,
                                 addedRecord = QuickChatActionRecord(
                                     kind = QuickChatRecordKind.EXPENSE,
-                                    expense = persistedExpense
+                                    expense = persistedExpense,
+                                    paymentApp = resolvedPaymentApp,
+                                    paymentAppChoices = paymentAppChoices
                                 ),
                                 usedAiCore = merged.usedAiCore
                             ),
                             pendingDraft = null,
                             isProcessing = false
                         )
+                    }
+                    if (draft.shouldOpenPaymentApp && resolvedPaymentApp?.isInstalled == true) {
+                        _paymentAppLaunchEvents.tryEmit(resolvedPaymentApp)
                     }
                 }
 
@@ -1357,7 +1409,7 @@ class MoneyManagerViewModel(
                     val persistedDebt = newDebt.copy(id = savedDebtId)
                     val formattedAmt = MoneyFormatter.format(amountCents, snapshot.currency)
                     val dirLabel = if (direction == DebtDirection.OWED_TO_ME) "Owed to Me" else "I Owe"
-                    val replyText = "Added to Debt Book: \"$resolvedTitle\" · $formattedAmt ($dirLabel)."
+                    val replyText = "Added to Debt Book: \"$resolvedTitle\" · $formattedAmt ($dirLabel).$paymentAppSuffix"
                     quickChatState.update {
                         it.copy(
                             messages = it.messages + QuickChatMessage(
@@ -1365,7 +1417,9 @@ class MoneyManagerViewModel(
                                 text = replyText,
                                 addedRecord = QuickChatActionRecord(
                                     kind = QuickChatRecordKind.DEBT,
-                                    debt = persistedDebt
+                                    debt = persistedDebt,
+                                    paymentApp = resolvedPaymentApp,
+                                    paymentAppChoices = paymentAppChoices
                                 ),
                                 usedAiCore = merged.usedAiCore
                             ),
@@ -1373,12 +1427,72 @@ class MoneyManagerViewModel(
                             isProcessing = false
                         )
                     }
+                    if (draft.shouldOpenPaymentApp && resolvedPaymentApp?.isInstalled == true) {
+                        _paymentAppLaunchEvents.tryEmit(resolvedPaymentApp)
+                    }
                 }
 
                 null -> {
                     quickChatState.update { it.copy(isProcessing = false) }
                 }
             }
+        }
+    }
+
+    fun selectQuickChatPaymentApp(messageId: String, target: PaymentAppTarget) {
+        val msg = quickChatState.value.messages.firstOrNull { it.id == messageId } ?: return
+        val record = msg.addedRecord ?: return
+        if (record.isUndone) return
+
+        viewModelScope.launch {
+            val resolved = paymentAppLauncher?.resolveForLaunch(target) ?: target
+            fun mergePaymentNote(existing: String): String {
+                val clean = existing.trim()
+                return when {
+                    clean.isEmpty() -> "Paid via ${resolved.displayName}"
+                    clean.contains(resolved.displayName, ignoreCase = true) -> clean
+                    else -> "$clean · Paid via ${resolved.displayName}"
+                }
+            }
+
+            var updatedExpense: Expense? = record.expense
+            var updatedDebt: Debt? = record.debt
+            when (record.kind) {
+                QuickChatRecordKind.EXPENSE -> record.expense?.let { exp ->
+                    val next = exp.copy(
+                        wallet = PaymentWallet.fromId(resolved.walletId),
+                        note = mergePaymentNote(exp.note)
+                    )
+                    expenseRepository.saveExpense(next)
+                    updatedExpense = next
+                }
+
+                QuickChatRecordKind.DEBT -> record.debt?.let { debt ->
+                    val next = debt.copy(note = mergePaymentNote(debt.note))
+                    financeRepository.saveDebt(next)
+                    updatedDebt = next
+                }
+            }
+
+            quickChatState.update { state ->
+                state.copy(
+                    messages = state.messages.map { item ->
+                        if (item.id == messageId) {
+                            item.copy(
+                                addedRecord = record.copy(
+                                    expense = updatedExpense,
+                                    debt = updatedDebt,
+                                    paymentApp = resolved,
+                                    paymentAppChoices = emptyList()
+                                )
+                            )
+                        } else {
+                            item
+                        }
+                    }
+                )
+            }
+            _paymentAppLaunchEvents.tryEmit(resolved)
         }
     }
 
@@ -1415,7 +1529,8 @@ class MoneyManagerViewModel(
         private val expenseRepository: ExpenseRepository,
         private val financeRepository: FinanceRepository,
         private val preferencesRepository: UserPreferencesRepository,
-        private val aiQuickChatService: AiCoreQuickChatService? = null
+        private val aiQuickChatService: AiCoreQuickChatService? = null,
+        private val paymentAppLauncher: PaymentAppLauncher? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1423,7 +1538,8 @@ class MoneyManagerViewModel(
                 expenseRepository = expenseRepository,
                 financeRepository = financeRepository,
                 preferencesRepository = preferencesRepository,
-                aiQuickChatService = aiQuickChatService
+                aiQuickChatService = aiQuickChatService,
+                paymentAppLauncher = paymentAppLauncher
             ) as T
         }
     }

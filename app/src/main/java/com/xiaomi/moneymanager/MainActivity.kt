@@ -23,12 +23,14 @@ class MainActivity : ComponentActivity() {
                         expenseRepository = app.expenseRepository,
                         financeRepository = app.financeRepository,
                         preferencesRepository = app.userPreferencesRepository,
-                        aiQuickChatService = app.aiQuickChatService
+                        aiQuickChatService = app.aiQuickChatService,
+                        paymentAppLauncher = app.paymentAppLauncher
                     )
                 )
                 MoneyManagerApp(
                     viewModel = vm,
-                    haptics = app.haptics
+                    haptics = app.haptics,
+                    paymentAppLauncher = app.paymentAppLauncher
                 )
             }
         }

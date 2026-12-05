@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.xiaomi.moneymanager.ai.PaymentAppLauncher
 import com.xiaomi.moneymanager.data.CategoryPalette
 import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.Expense
@@ -67,13 +68,27 @@ import java.time.LocalDate
 @Composable
 fun MoneyManagerApp(
     viewModel: MoneyManagerViewModel,
-    haptics: HapticFeedbackHelper
+    haptics: HapticFeedbackHelper,
+    paymentAppLauncher: PaymentAppLauncher? = null
 ) {
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val resolvedLauncher = remember(context, paymentAppLauncher) {
+        paymentAppLauncher ?: PaymentAppLauncher(context)
+    }
     var isQuickAddMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel, resolvedLauncher) {
+        viewModel.paymentAppLaunchEvents.collect { target ->
+            val opened = resolvedLauncher.launch(target)
+            if (!opened) {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("Could not open ${target.displayName}")
+            }
+        }
+    }
 
     LaunchedEffect(state.activeTab) {
         isQuickAddMenuExpanded = false
@@ -609,6 +624,14 @@ fun MoneyManagerApp(
             onUndoRecord = { messageId ->
                 haptics.click()
                 viewModel.undoQuickChatRecord(messageId)
+            },
+            onOpenPaymentApp = { target ->
+                haptics.click()
+                viewModel.openPaymentApp(target)
+            },
+            onSelectPaymentApp = { messageId, target ->
+                haptics.click()
+                viewModel.selectQuickChatPaymentApp(messageId, target)
             }
         )
     }

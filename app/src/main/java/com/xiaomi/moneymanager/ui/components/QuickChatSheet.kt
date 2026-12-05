@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -28,9 +29,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -67,10 +71,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.MoneyFormatter
+import com.xiaomi.moneymanager.data.PaymentWallet
 import com.xiaomi.moneymanager.domain.AiCoreAvailability
 import com.xiaomi.moneymanager.domain.Debt
 import com.xiaomi.moneymanager.domain.DebtDirection
 import com.xiaomi.moneymanager.domain.Expense
+import com.xiaomi.moneymanager.domain.PaymentAppTarget
 import com.xiaomi.moneymanager.domain.QuickChatActionRecord
 import com.xiaomi.moneymanager.domain.QuickChatDraft
 import com.xiaomi.moneymanager.domain.QuickChatMessage
@@ -103,7 +109,9 @@ fun QuickChatSheet(
     onDownloadAiCore: () -> Unit,
     onEditExpense: (Expense) -> Unit,
     onEditDebt: (Debt) -> Unit,
-    onUndoRecord: (String) -> Unit
+    onUndoRecord: (String) -> Unit,
+    onOpenPaymentApp: (PaymentAppTarget) -> Unit = {},
+    onSelectPaymentApp: (messageId: String, target: PaymentAppTarget) -> Unit = { _, _ -> }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
@@ -235,7 +243,9 @@ fun QuickChatSheet(
                         currency = currency,
                         onEditExpense = onEditExpense,
                         onEditDebt = onEditDebt,
-                        onUndo = { onUndoRecord(msg.id) }
+                        onUndo = { onUndoRecord(msg.id) },
+                        onOpenPaymentApp = onOpenPaymentApp,
+                        onSelectPaymentApp = { target -> onSelectPaymentApp(msg.id, target) }
                     )
                 }
 
@@ -469,7 +479,9 @@ private fun ChatMessageItem(
     currency: CurrencyConfig,
     onEditExpense: (Expense) -> Unit,
     onEditDebt: (Debt) -> Unit,
-    onUndo: () -> Unit
+    onUndo: () -> Unit,
+    onOpenPaymentApp: (PaymentAppTarget) -> Unit,
+    onSelectPaymentApp: (PaymentAppTarget) -> Unit
 ) {
     val isUser = message.sender == QuickChatSender.USER
     Row(
@@ -521,7 +533,9 @@ private fun ChatMessageItem(
                             currency = currency,
                             onEditExpense = onEditExpense,
                             onEditDebt = onEditDebt,
-                            onUndo = onUndo
+                            onUndo = onUndo,
+                            onOpenPaymentApp = onOpenPaymentApp,
+                            onSelectPaymentApp = onSelectPaymentApp
                         )
                     }
                 }
@@ -536,17 +550,20 @@ private fun AddedRecordCard(
     currency: CurrencyConfig,
     onEditExpense: (Expense) -> Unit,
     onEditDebt: (Debt) -> Unit,
-    onUndo: () -> Unit
+    onUndo: () -> Unit,
+    onOpenPaymentApp: (PaymentAppTarget) -> Unit,
+    onSelectPaymentApp: (PaymentAppTarget) -> Unit
 ) {
     val dateFormatter = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.US) }
 
-    val (title, amountCents, subtitle, accentColor, isExpense) = when (record.kind) {
+    val (title, amountCents, subtitle, note, accentColor, isExpense) = when (record.kind) {
         QuickChatRecordKind.EXPENSE -> {
             val exp = record.expense ?: return
             RecordCardData(
                 title = exp.title,
                 amountCents = exp.amountCents,
                 subtitle = "${exp.category.displayName} · ${exp.wallet.displayName} · ${exp.date.format(dateFormatter)}",
+                note = exp.note,
                 accentColor = exp.category.color(),
                 isExpense = true
             )
@@ -559,6 +576,7 @@ private fun AddedRecordCard(
                 title = debt.title,
                 amountCents = debt.amountCents,
                 subtitle = "$dir · ${debt.date.format(dateFormatter)}",
+                note = debt.note,
                 accentColor = if (debt.direction == DebtDirection.OWED_TO_ME) {
                     MoneyColors.EmeraldSaving
                 } else {
@@ -618,6 +636,15 @@ private fun AddedRecordCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (note.isNotBlank()) {
+                        Text(
+                            text = "Note: $note",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Text(
                     text = MoneyFormatter.format(amountCents, currency),
@@ -682,6 +709,86 @@ private fun AddedRecordCard(
                         )
                     }
                 }
+                record.paymentApp?.let { paymentApp ->
+                    OutlinedButton(
+                        onClick = { onOpenPaymentApp(paymentApp) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MoneyColors.BluePrimary.copy(alpha = 0.35f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = MoneyColors.BluePrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Open ${paymentApp.displayName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MoneyColors.BluePrimary
+                        )
+                    }
+                } ?: if (record.paymentAppChoices.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Pay with:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(record.paymentAppChoices, key = { it.id }) { app ->
+                                val isWallet = app.walletId == PaymentWallet.E_WALLET.id
+                                val chipTint = if (isWallet) {
+                                    MoneyColors.PeriodBViolet
+                                } else {
+                                    MoneyColors.BluePrimary
+                                }
+                                Surface(
+                                    onClick = { onSelectPaymentApp(app) },
+                                    shape = RoundedCornerShape(50),
+                                    color = chipTint.copy(alpha = 0.11f),
+                                    border = BorderStroke(1.dp, chipTint.copy(alpha = 0.32f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isWallet) {
+                                                Icons.Rounded.AccountBalanceWallet
+                                            } else {
+                                                Icons.Rounded.AccountBalance
+                                            },
+                                            contentDescription = null,
+                                            tint = chipTint,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = app.displayName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = chipTint
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Unit
+                }
             }
         }
     }
@@ -691,6 +798,7 @@ private data class RecordCardData(
     val title: String,
     val amountCents: Long,
     val subtitle: String,
+    val note: String,
     val accentColor: Color,
     val isExpense: Boolean
 )

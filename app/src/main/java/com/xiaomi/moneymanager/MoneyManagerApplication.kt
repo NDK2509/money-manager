@@ -2,6 +2,7 @@ package com.xiaomi.moneymanager
 
 import android.app.Application
 import com.xiaomi.moneymanager.ai.AiCoreQuickChatService
+import com.xiaomi.moneymanager.ai.PaymentAppLauncher
 import com.xiaomi.moneymanager.data.ExpenseRepository
 import com.xiaomi.moneymanager.data.FinanceRepository
 import com.xiaomi.moneymanager.data.MoneyDatabase
@@ -32,5 +33,9 @@ class MoneyManagerApplication : Application() {
 
     val aiQuickChatService: AiCoreQuickChatService by lazy {
         AiCoreQuickChatService()
+    }
+
+    val paymentAppLauncher: PaymentAppLauncher by lazy {
+        PaymentAppLauncher(this)
     }
 }

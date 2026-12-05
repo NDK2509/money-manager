@@ -11,6 +11,7 @@ import com.xiaomi.moneymanager.data.CurrencyConfig
 import com.xiaomi.moneymanager.data.ExpenseCategory
 import com.xiaomi.moneymanager.domain.AiCoreAvailability
 import com.xiaomi.moneymanager.domain.Creditor
+import com.xiaomi.moneymanager.domain.PaymentAppTarget
 import com.xiaomi.moneymanager.domain.QuickChatDraft
 import com.xiaomi.moneymanager.domain.QuickChatParseOutcome
 import com.xiaomi.moneymanager.domain.QuickChatParser
@@ -103,7 +104,8 @@ class AiCoreQuickChatService {
         today: LocalDate,
         currency: CurrencyConfig,
         categories: List<ExpenseCategory>,
-        creditors: List<Creditor>
+        creditors: List<Creditor>,
+        installedPaymentApps: List<PaymentAppTarget> = emptyList()
     ): QuickChatParseOutcome? = withContext(Dispatchers.IO) {
         val client = getOrCreateModel() ?: return@withContext null
         val prompt = QuickChatParser.buildAiCorePrompt(
@@ -112,7 +114,8 @@ class AiCoreQuickChatService {
             today = today,
             currency = currency,
             categories = categories,
-            creditors = creditors
+            creditors = creditors,
+            installedPaymentApps = installedPaymentApps
         )
         val startedAt = System.currentTimeMillis()
         runCatching {
@@ -133,12 +136,13 @@ class AiCoreQuickChatService {
                 val outcome = QuickChatParser.parseAiJsonResponse(
                     rawText = rawText,
                     today = today,
-                    categories = categories
+                    categories = categories,
+                    installedPaymentApps = installedPaymentApps
                 )
                 val elapsed = System.currentTimeMillis() - startedAt
                 Log.d(
                     TAG,
-                    "AICore parsed in ${elapsed}ms -> kind=${outcome?.draft?.kind}, cat=${outcome?.draft?.categoryId}"
+                    "AICore parsed in ${elapsed}ms -> kind=${outcome?.draft?.kind}, cat=${outcome?.draft?.categoryId}, payApp=${outcome?.draft?.paymentAppId}, payAction=${outcome?.draft?.shouldOpenPaymentApp}, wallet=${outcome?.draft?.walletId}"
                 )
                 outcome
             }

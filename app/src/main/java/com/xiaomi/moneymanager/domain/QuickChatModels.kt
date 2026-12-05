@@ -25,7 +25,9 @@ data class QuickChatDraft(
     val date: LocalDate? = null,
     val note: String = "",
     val debtDirection: DebtDirection? = null,
-    val personName: String? = null
+    val personName: String? = null,
+    val paymentAppId: String? = null,
+    val shouldOpenPaymentApp: Boolean = false
 ) {
     val hasAnyField: Boolean
         get() = kind != null ||
@@ -34,7 +36,8 @@ data class QuickChatDraft(
             categoryId != null ||
             walletId != null ||
             date != null ||
-            !personName.isNullOrBlank()
+            !personName.isNullOrBlank() ||
+            paymentAppId != null
 
     fun isComplete(): Boolean {
         val validAmount = amountCents != null && amountCents > 0L
@@ -51,6 +54,8 @@ data class QuickChatActionRecord(
     val kind: QuickChatRecordKind,
     val expense: Expense? = null,
     val debt: Debt? = null,
+    val paymentApp: PaymentAppTarget? = null,
+    val paymentAppChoices: List<PaymentAppTarget> = emptyList(),
     val isUndone: Boolean = false
 )
 
